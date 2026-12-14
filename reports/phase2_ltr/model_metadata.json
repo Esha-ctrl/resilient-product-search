@@ -1,0 +1,159 @@
+{
+  "version": "ltr-a5e0f89182d8",
+  "trained_at": "2026-12-14T13:06:58+00:00",
+  "feature_names": [
+    "bm25_all",
+    "bm25_title",
+    "bm25_brand",
+    "bm25_bullet_point",
+    "bm25_description",
+    "query_len",
+    "title_len",
+    "bullet_len_log",
+    "description_len_log",
+    "title_overlap",
+    "any_field_overlap",
+    "title_bigram_overlap",
+    "query_has_brand",
+    "brand_match",
+    "query_has_colour",
+    "colour_match",
+    "query_has_number",
+    "number_match",
+    "size_match",
+    "has_brand",
+    "has_bullets",
+    "has_description",
+    "content_quality"
+  ],
+  "params": {
+    "objective": "lambdarank",
+    "metric": "ndcg",
+    "eval_at": [
+      10
+    ],
+    "label_gain": [
+      0.0,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "lambdarank_truncation_level": 20,
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_data_in_leaf": 50,
+    "seed": 42,
+    "deterministic": true,
+    "force_col_wise": true,
+    "num_threads": 4,
+    "verbosity": -1
+  },
+  "best_iteration": 21,
+  "valid_ndcg@10": 0.721,
+  "n_train_queries": 2500,
+  "n_train_pairs": 50182,
+  "n_valid_queries": 500,
+  "n_valid_pairs": 10070,
+  "label_distribution_train": {
+    "I": 8517,
+    "C": 2555,
+    "S": 17556,
+    "E": 21554
+  },
+  "feature_seconds": 84.6,
+  "train_seconds": 0.9,
+  "feature_importance": {
+    "bm25_all": {
+      "gain": 414.5254,
+      "splits": 43
+    },
+    "bm25_title": {
+      "gain": 2464.8681,
+      "splits": 75
+    },
+    "bm25_brand": {
+      "gain": 631.2381,
+      "splits": 43
+    },
+    "bm25_bullet_point": {
+      "gain": 399.9141,
+      "splits": 40
+    },
+    "bm25_description": {
+      "gain": 357.2936,
+      "splits": 34
+    },
+    "query_len": {
+      "gain": 123.5185,
+      "splits": 14
+    },
+    "title_len": {
+      "gain": 1516.1222,
+      "splits": 82
+    },
+    "bullet_len_log": {
+      "gain": 989.6882,
+      "splits": 72
+    },
+    "description_len_log": {
+      "gain": 131.6397,
+      "splits": 14
+    },
+    "title_overlap": {
+      "gain": 664.5599,
+      "splits": 42
+    },
+    "any_field_overlap": {
+      "gain": 6872.5234,
+      "splits": 40
+    },
+    "title_bigram_overlap": {
+      "gain": 291.3085,
+      "splits": 21
+    },
+    "query_has_brand": {
+      "gain": 58.0526,
+      "splits": 6
+    },
+    "brand_match": {
+      "gain": 0.0,
+      "splits": 0
+    },
+    "query_has_colour": {
+      "gain": 29.6924,
+      "splits": 3
+    },
+    "colour_match": {
+      "gain": 76.4257,
+      "splits": 8
+    },
+    "query_has_number": {
+      "gain": 260.3759,
+      "splits": 16
+    },
+    "number_match": {
+      "gain": 371.051,
+      "splits": 22
+    },
+    "size_match": {
+      "gain": 248.1422,
+      "splits": 22
+    },
+    "has_brand": {
+      "gain": 54.4454,
+      "splits": 6
+    },
+    "has_bullets": {
+      "gain": 0.0,
+      "splits": 0
+    },
+    "has_description": {
+      "gain": 0.0,
+      "splits": 0
+    },
+    "content_quality": {
+      "gain": 282.4657,
+      "splits": 27
+    }
+  }
+}

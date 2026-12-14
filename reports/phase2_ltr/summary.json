@@ -1,0 +1,803 @@
+{
+  "environment": {
+    "generated_at": "2026-12-14T13:26:41+00:00",
+    "git_commit": "cb37debb7a2b7861cbaca98462227d6125eebf29",
+    "git_dirty": false,
+    "hardware": {
+      "platform": "Windows-11-10.0.26200-SP0",
+      "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+      "cpu_count": 8,
+      "note": "latency measured client-side, Postgres in local Docker; not production"
+    },
+    "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "ingest": {
+      "subset": {
+        "seed": 42,
+        "size": 150000,
+        "n_eval_queries": 2000,
+        "n_train_queries": 2500,
+        "n_valid_queries": 500,
+        "n_golden_queries": 200
+      },
+      "checksums": {
+        "shopping_queries_dataset_examples.parquet": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+        "shopping_queries_dataset_products.parquet": "25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265"
+      },
+      "n_products": 150000,
+      "dataset_commit": "7916cdf6ab75a462e77f20ab40428a10923998d5",
+      "n_eval_queries": 2000,
+      "n_train_queries": 2500,
+      "n_valid_queries": 500,
+      "n_golden_queries": 200,
+      "n_required_products": 95060
+    },
+    "index": {
+      "build_id": "81a8817fc63447fe81bc6344194d1663",
+      "built_at": "2026-12-14T13:00:09+00:00",
+      "n_brands": 4940,
+      "n_products": 150000,
+      "n_lexicon_terms": 40593
+    },
+    "ltr_model": "ltr-a5e0f89182d8"
+  },
+  "systems": {
+    "bm25": {
+      "rerank": {
+        "all": {
+          "n_queries": 2000,
+          "ndcg@10": 0.6943,
+          "ndcg@10 n": 2000,
+          "mrr@10": 0.7484,
+          "mrr@10 n": 2000,
+          "latency_ms": {
+            "p50": 4.55,
+            "p95": 11.18,
+            "p99": 15.9
+          }
+        },
+        "golden": {
+          "n_queries": 200,
+          "ndcg@10": 0.6961,
+          "ndcg@10 n": 200,
+          "mrr@10": 0.7459,
+          "mrr@10 n": 200,
+          "latency_ms": {
+            "p50": 4.49,
+            "p95": 10.93,
+            "p99": 14.11
+          }
+        },
+        "segments": {
+          "brand: with brand": {
+            "n_queries": 413,
+            "ndcg@10": 0.7022,
+            "ndcg@10 n": 413,
+            "mrr@10": 0.7672,
+            "mrr@10 n": 413,
+            "latency_ms": {
+              "p50": 4.37,
+              "p95": 10.62,
+              "p99": 13.74
+            }
+          },
+          "brand: without brand": {
+            "n_queries": 1587,
+            "ndcg@10": 0.6923,
+            "ndcg@10 n": 1587,
+            "mrr@10": 0.7435,
+            "mrr@10 n": 1587,
+            "latency_ms": {
+              "p50": 4.62,
+              "p95": 11.23,
+              "p99": 16.3
+            }
+          },
+          "length: long (4+ tokens)": {
+            "n_queries": 1118,
+            "ndcg@10": 0.6884,
+            "ndcg@10 n": 1118,
+            "mrr@10": 0.7377,
+            "mrr@10 n": 1118,
+            "latency_ms": {
+              "p50": 6.21,
+              "p95": 12.22,
+              "p99": 17.18
+            }
+          },
+          "length: short (1-3 tokens)": {
+            "n_queries": 882,
+            "ndcg@10": 0.7019,
+            "ndcg@10 n": 882,
+            "mrr@10": 0.7618,
+            "mrr@10 n": 882,
+            "latency_ms": {
+              "p50": 3.42,
+              "p95": 5.61,
+              "p99": 9.18
+            }
+          },
+          "numeric: with number": {
+            "n_queries": 404,
+            "ndcg@10": 0.6628,
+            "ndcg@10 n": 404,
+            "mrr@10": 0.7051,
+            "mrr@10 n": 404,
+            "latency_ms": {
+              "p50": 5.79,
+              "p95": 12.6,
+              "p99": 17.27
+            }
+          },
+          "numeric: without number": {
+            "n_queries": 1596,
+            "ndcg@10": 0.7023,
+            "ndcg@10 n": 1596,
+            "mrr@10": 0.7593,
+            "mrr@10 n": 1596,
+            "latency_ms": {
+              "p50": 4.26,
+              "p95": 10.76,
+              "p99": 14.37
+            }
+          }
+        }
+      },
+      "full": {
+        "all": {
+          "n_queries": 2000,
+          "ndcg@10": 0.3355,
+          "ndcg@10 n": 2000,
+          "mrr@10": 0.4805,
+          "mrr@10 n": 2000,
+          "recall@100": 0.6144,
+          "recall@100 n": 2000,
+          "unjudged@10": 0.5985,
+          "unjudged@10 n": 1986,
+          "latency_ms": {
+            "p50": 13.64,
+            "p95": 57.16,
+            "p99": 66.72
+          }
+        },
+        "golden": {
+          "n_queries": 200,
+          "ndcg@10": 0.3534,
+          "ndcg@10 n": 200,
+          "mrr@10": 0.4949,
+          "mrr@10 n": 200,
+          "recall@100": 0.6479,
+          "recall@100 n": 200,
+          "unjudged@10": 0.5759,
+          "unjudged@10 n": 199,
+          "latency_ms": {
+            "p50": 13.38,
+            "p95": 55.68,
+            "p99": 60.97
+          }
+        },
+        "segments": {
+          "brand: with brand": {
+            "n_queries": 413,
+            "ndcg@10": 0.4251,
+            "ndcg@10 n": 413,
+            "mrr@10": 0.5601,
+            "mrr@10 n": 413,
+            "recall@100": 0.7776,
+            "recall@100 n": 413,
+            "unjudged@10": 0.4851,
+            "unjudged@10 n": 413,
+            "latency_ms": {
+              "p50": 11.44,
+              "p95": 55.62,
+              "p99": 62.93
+            }
+          },
+          "brand: without brand": {
+            "n_queries": 1587,
+            "ndcg@10": 0.3121,
+            "ndcg@10 n": 1587,
+            "mrr@10": 0.4598,
+            "mrr@10 n": 1587,
+            "recall@100": 0.5719,
+            "recall@100 n": 1587,
+            "unjudged@10": 0.6283,
+            "unjudged@10 n": 1573,
+            "latency_ms": {
+              "p50": 14.81,
+              "p95": 57.61,
+              "p99": 67.12
+            }
+          },
+          "length: long (4+ tokens)": {
+            "n_queries": 1118,
+            "ndcg@10": 0.3465,
+            "ndcg@10 n": 1118,
+            "mrr@10": 0.4846,
+            "mrr@10 n": 1118,
+            "recall@100": 0.6423,
+            "recall@100 n": 1118,
+            "unjudged@10": 0.584,
+            "unjudged@10 n": 1118,
+            "latency_ms": {
+              "p50": 25.8,
+              "p95": 60.0,
+              "p99": 74.71
+            }
+          },
+          "length: short (1-3 tokens)": {
+            "n_queries": 882,
+            "ndcg@10": 0.3215,
+            "ndcg@10 n": 882,
+            "mrr@10": 0.4753,
+            "mrr@10 n": 882,
+            "recall@100": 0.579,
+            "recall@100 n": 882,
+            "unjudged@10": 0.6172,
+            "unjudged@10 n": 868,
+            "latency_ms": {
+              "p50": 6.86,
+              "p95": 25.85,
+              "p99": 53.52
+            }
+          },
+          "numeric: with number": {
+            "n_queries": 404,
+            "ndcg@10": 0.3487,
+            "ndcg@10 n": 404,
+            "mrr@10": 0.4854,
+            "mrr@10 n": 404,
+            "recall@100": 0.6913,
+            "recall@100 n": 404,
+            "unjudged@10": 0.5611,
+            "unjudged@10 n": 404,
+            "latency_ms": {
+              "p50": 22.82,
+              "p95": 60.67,
+              "p99": 66.72
+            }
+          },
+          "numeric: without number": {
+            "n_queries": 1596,
+            "ndcg@10": 0.3321,
+            "ndcg@10 n": 1596,
+            "mrr@10": 0.4793,
+            "mrr@10 n": 1596,
+            "recall@100": 0.5949,
+            "recall@100 n": 1596,
+            "unjudged@10": 0.608,
+            "unjudged@10 n": 1582,
+            "latency_ms": {
+              "p50": 11.99,
+              "p95": 56.18,
+              "p99": 67.1
+            }
+          }
+        }
+      }
+    },
+    "bm25_spelling": {
+      "rerank": {
+        "all": {
+          "n_queries": 2000,
+          "ndcg@10": 0.6973,
+          "ndcg@10 n": 2000,
+          "mrr@10": 0.751,
+          "mrr@10 n": 2000,
+          "latency_ms": {
+            "p50": 4.95,
+            "p95": 12.05,
+            "p99": 15.96
+          }
+        },
+        "golden": {
+          "n_queries": 200,
+          "ndcg@10": 0.7013,
+          "ndcg@10 n": 200,
+          "mrr@10": 0.7493,
+          "mrr@10 n": 200,
+          "latency_ms": {
+            "p50": 4.97,
+            "p95": 12.01,
+            "p99": 15.71
+          }
+        },
+        "segments": {
+          "brand: with brand": {
+            "n_queries": 413,
+            "ndcg@10": 0.7066,
+            "ndcg@10 n": 413,
+            "mrr@10": 0.7704,
+            "mrr@10 n": 413,
+            "latency_ms": {
+              "p50": 4.78,
+              "p95": 11.62,
+              "p99": 14.61
+            }
+          },
+          "brand: without brand": {
+            "n_queries": 1587,
+            "ndcg@10": 0.6949,
+            "ndcg@10 n": 1587,
+            "mrr@10": 0.7459,
+            "mrr@10 n": 1587,
+            "latency_ms": {
+              "p50": 5.02,
+              "p95": 12.19,
+              "p99": 16.46
+            }
+          },
+          "length: long (4+ tokens)": {
+            "n_queries": 1118,
+            "ndcg@10": 0.6904,
+            "ndcg@10 n": 1118,
+            "mrr@10": 0.7389,
+            "mrr@10 n": 1118,
+            "latency_ms": {
+              "p50": 6.67,
+              "p95": 12.89,
+              "p99": 17.72
+            }
+          },
+          "length: short (1-3 tokens)": {
+            "n_queries": 882,
+            "ndcg@10": 0.7061,
+            "ndcg@10 n": 882,
+            "mrr@10": 0.7662,
+            "mrr@10 n": 882,
+            "latency_ms": {
+              "p50": 3.72,
+              "p95": 5.93,
+              "p99": 10.05
+            }
+          },
+          "numeric: with number": {
+            "n_queries": 404,
+            "ndcg@10": 0.6639,
+            "ndcg@10 n": 404,
+            "mrr@10": 0.7051,
+            "mrr@10 n": 404,
+            "latency_ms": {
+              "p50": 6.14,
+              "p95": 13.04,
+              "p99": 15.71
+            }
+          },
+          "numeric: without number": {
+            "n_queries": 1596,
+            "ndcg@10": 0.7057,
+            "ndcg@10 n": 1596,
+            "mrr@10": 0.7626,
+            "mrr@10 n": 1596,
+            "latency_ms": {
+              "p50": 4.65,
+              "p95": 11.82,
+              "p99": 15.96
+            }
+          }
+        }
+      },
+      "full": {
+        "all": {
+          "n_queries": 2000,
+          "ndcg@10": 0.3396,
+          "ndcg@10 n": 2000,
+          "mrr@10": 0.486,
+          "mrr@10 n": 2000,
+          "recall@100": 0.6202,
+          "recall@100 n": 2000,
+          "unjudged@10": 0.5983,
+          "unjudged@10 n": 1990,
+          "latency_ms": {
+            "p50": 14.12,
+            "p95": 57.23,
+            "p99": 67.56
+          }
+        },
+        "golden": {
+          "n_queries": 200,
+          "ndcg@10": 0.3675,
+          "ndcg@10 n": 200,
+          "mrr@10": 0.5128,
+          "mrr@10 n": 200,
+          "recall@100": 0.6579,
+          "recall@100 n": 200,
+          "unjudged@10": 0.5613,
+          "unjudged@10 n": 199,
+          "latency_ms": {
+            "p50": 13.76,
+            "p95": 57.08,
+            "p99": 67.31
+          }
+        },
+        "segments": {
+          "brand: with brand": {
+            "n_queries": 413,
+            "ndcg@10": 0.4324,
+            "ndcg@10 n": 413,
+            "mrr@10": 0.5675,
+            "mrr@10 n": 413,
+            "recall@100": 0.7845,
+            "recall@100 n": 413,
+            "unjudged@10": 0.4785,
+            "unjudged@10 n": 413,
+            "latency_ms": {
+              "p50": 11.63,
+              "p95": 56.5,
+              "p99": 61.05
+            }
+          },
+          "brand: without brand": {
+            "n_queries": 1587,
+            "ndcg@10": 0.3154,
+            "ndcg@10 n": 1587,
+            "mrr@10": 0.4648,
+            "mrr@10 n": 1587,
+            "recall@100": 0.5775,
+            "recall@100 n": 1587,
+            "unjudged@10": 0.6296,
+            "unjudged@10 n": 1577,
+            "latency_ms": {
+              "p50": 15.24,
+              "p95": 57.41,
+              "p99": 70.61
+            }
+          },
+          "length: long (4+ tokens)": {
+            "n_queries": 1118,
+            "ndcg@10": 0.3489,
+            "ndcg@10 n": 1118,
+            "mrr@10": 0.4886,
+            "mrr@10 n": 1118,
+            "recall@100": 0.6476,
+            "recall@100 n": 1118,
+            "unjudged@10": 0.5828,
+            "unjudged@10 n": 1118,
+            "latency_ms": {
+              "p50": 25.92,
+              "p95": 60.09,
+              "p99": 74.11
+            }
+          },
+          "length: short (1-3 tokens)": {
+            "n_queries": 882,
+            "ndcg@10": 0.3277,
+            "ndcg@10 n": 882,
+            "mrr@10": 0.4828,
+            "mrr@10 n": 882,
+            "recall@100": 0.5855,
+            "recall@100 n": 882,
+            "unjudged@10": 0.618,
+            "unjudged@10 n": 872,
+            "latency_ms": {
+              "p50": 6.92,
+              "p95": 26.22,
+              "p99": 53.52
+            }
+          },
+          "numeric: with number": {
+            "n_queries": 404,
+            "ndcg@10": 0.3526,
+            "ndcg@10 n": 404,
+            "mrr@10": 0.4902,
+            "mrr@10 n": 404,
+            "recall@100": 0.6946,
+            "recall@100 n": 404,
+            "unjudged@10": 0.5577,
+            "unjudged@10 n": 404,
+            "latency_ms": {
+              "p50": 22.67,
+              "p95": 58.21,
+              "p99": 68.75
+            }
+          },
+          "numeric: without number": {
+            "n_queries": 1596,
+            "ndcg@10": 0.3363,
+            "ndcg@10 n": 1596,
+            "mrr@10": 0.485,
+            "mrr@10 n": 1596,
+            "recall@100": 0.6014,
+            "recall@100 n": 1596,
+            "unjudged@10": 0.6086,
+            "unjudged@10 n": 1586,
+            "latency_ms": {
+              "p50": 12.29,
+              "p95": 57.0,
+              "p99": 67.56
+            }
+          }
+        }
+      }
+    },
+    "ltr": {
+      "rerank": {
+        "all": {
+          "n_queries": 2000,
+          "ndcg@10": 0.7146,
+          "ndcg@10 n": 2000,
+          "mrr@10": 0.7685,
+          "mrr@10 n": 2000,
+          "latency_ms": {
+            "p50": 27.7,
+            "p95": 46.9,
+            "p99": 58.24
+          }
+        },
+        "golden": {
+          "n_queries": 200,
+          "ndcg@10": 0.7179,
+          "ndcg@10 n": 200,
+          "mrr@10": 0.7685,
+          "mrr@10 n": 200,
+          "latency_ms": {
+            "p50": 27.91,
+            "p95": 47.18,
+            "p99": 59.29
+          }
+        },
+        "segments": {
+          "brand: with brand": {
+            "n_queries": 413,
+            "ndcg@10": 0.7354,
+            "ndcg@10 n": 413,
+            "mrr@10": 0.8091,
+            "mrr@10 n": 413,
+            "latency_ms": {
+              "p50": 26.01,
+              "p95": 39.75,
+              "p99": 54.09
+            }
+          },
+          "brand: without brand": {
+            "n_queries": 1587,
+            "ndcg@10": 0.7092,
+            "ndcg@10 n": 1587,
+            "mrr@10": 0.758,
+            "mrr@10 n": 1587,
+            "latency_ms": {
+              "p50": 28.23,
+              "p95": 47.82,
+              "p99": 59.72
+            }
+          },
+          "length: long (4+ tokens)": {
+            "n_queries": 1118,
+            "ndcg@10": 0.7076,
+            "ndcg@10 n": 1118,
+            "mrr@10": 0.7583,
+            "mrr@10 n": 1118,
+            "latency_ms": {
+              "p50": 31.01,
+              "p95": 50.6,
+              "p99": 62.87
+            }
+          },
+          "length: short (1-3 tokens)": {
+            "n_queries": 882,
+            "ndcg@10": 0.7234,
+            "ndcg@10 n": 882,
+            "mrr@10": 0.7815,
+            "mrr@10 n": 882,
+            "latency_ms": {
+              "p50": 24.06,
+              "p95": 39.02,
+              "p99": 51.64
+            }
+          },
+          "numeric: with number": {
+            "n_queries": 404,
+            "ndcg@10": 0.7072,
+            "ndcg@10 n": 404,
+            "mrr@10": 0.7501,
+            "mrr@10 n": 404,
+            "latency_ms": {
+              "p50": 29.13,
+              "p95": 42.13,
+              "p99": 54.09
+            }
+          },
+          "numeric: without number": {
+            "n_queries": 1596,
+            "ndcg@10": 0.7165,
+            "ndcg@10 n": 1596,
+            "mrr@10": 0.7732,
+            "mrr@10 n": 1596,
+            "latency_ms": {
+              "p50": 27.34,
+              "p95": 47.64,
+              "p99": 59.72
+            }
+          }
+        }
+      },
+      "full": {
+        "all": {
+          "n_queries": 2000,
+          "ndcg@10": 0.3718,
+          "ndcg@10 n": 2000,
+          "mrr@10": 0.526,
+          "mrr@10 n": 2000,
+          "recall@100": 0.6202,
+          "recall@100 n": 2000,
+          "unjudged@10": 0.5938,
+          "unjudged@10 n": 1990,
+          "latency_ms": {
+            "p50": 66.07,
+            "p95": 126.55,
+            "p99": 148.7
+          }
+        },
+        "golden": {
+          "n_queries": 200,
+          "ndcg@10": 0.3943,
+          "ndcg@10 n": 200,
+          "mrr@10": 0.5393,
+          "mrr@10 n": 200,
+          "recall@100": 0.6579,
+          "recall@100 n": 200,
+          "unjudged@10": 0.5613,
+          "unjudged@10 n": 199,
+          "latency_ms": {
+            "p50": 65.13,
+            "p95": 126.02,
+            "p99": 143.09
+          }
+        },
+        "segments": {
+          "brand: with brand": {
+            "n_queries": 413,
+            "ndcg@10": 0.4803,
+            "ndcg@10 n": 413,
+            "mrr@10": 0.636,
+            "mrr@10 n": 413,
+            "recall@100": 0.7845,
+            "recall@100 n": 413,
+            "unjudged@10": 0.4783,
+            "unjudged@10 n": 413,
+            "latency_ms": {
+              "p50": 57.8,
+              "p95": 122.1,
+              "p99": 136.8
+            }
+          },
+          "brand: without brand": {
+            "n_queries": 1587,
+            "ndcg@10": 0.3436,
+            "ndcg@10 n": 1587,
+            "mrr@10": 0.4974,
+            "mrr@10 n": 1587,
+            "recall@100": 0.5775,
+            "recall@100 n": 1587,
+            "unjudged@10": 0.6241,
+            "unjudged@10 n": 1577,
+            "latency_ms": {
+              "p50": 68.42,
+              "p95": 128.28,
+              "p99": 149.58
+            }
+          },
+          "length: long (4+ tokens)": {
+            "n_queries": 1118,
+            "ndcg@10": 0.3652,
+            "ndcg@10 n": 1118,
+            "mrr@10": 0.514,
+            "mrr@10 n": 1118,
+            "recall@100": 0.6476,
+            "recall@100 n": 1118,
+            "unjudged@10": 0.6016,
+            "unjudged@10 n": 1118,
+            "latency_ms": {
+              "p50": 81.76,
+              "p95": 134.47,
+              "p99": 155.07
+            }
+          },
+          "length: short (1-3 tokens)": {
+            "n_queries": 882,
+            "ndcg@10": 0.3801,
+            "ndcg@10 n": 882,
+            "mrr@10": 0.5412,
+            "mrr@10 n": 882,
+            "recall@100": 0.5855,
+            "recall@100 n": 882,
+            "unjudged@10": 0.5839,
+            "unjudged@10 n": 872,
+            "latency_ms": {
+              "p50": 53.8,
+              "p95": 87.21,
+              "p99": 123.26
+            }
+          },
+          "numeric: with number": {
+            "n_queries": 404,
+            "ndcg@10": 0.3703,
+            "ndcg@10 n": 404,
+            "mrr@10": 0.5067,
+            "mrr@10 n": 404,
+            "recall@100": 0.6946,
+            "recall@100 n": 404,
+            "unjudged@10": 0.6017,
+            "unjudged@10 n": 404,
+            "latency_ms": {
+              "p50": 74.45,
+              "p95": 130.68,
+              "p99": 149.58
+            }
+          },
+          "numeric: without number": {
+            "n_queries": 1596,
+            "ndcg@10": 0.3722,
+            "ndcg@10 n": 1596,
+            "mrr@10": 0.5309,
+            "mrr@10 n": 1596,
+            "recall@100": 0.6014,
+            "recall@100 n": 1596,
+            "unjudged@10": 0.5918,
+            "unjudged@10 n": 1586,
+            "latency_ms": {
+              "p50": 63.7,
+              "p95": 126.02,
+              "p99": 148.7
+            }
+          }
+        }
+      }
+    }
+  },
+  "comparisons": [
+    {
+      "title": "Spelling correction impact: bm25_spelling vs bm25, corrected queries only",
+      "result": {
+        "rerank": {
+          "queries": 160,
+          "better": 58,
+          "worse": 29,
+          "unchanged": 73,
+          "mean_delta": 0.0369,
+          "ci95": [
+            0.0151,
+            0.0602
+          ]
+        },
+        "full": {
+          "queries": 160,
+          "better": 49,
+          "worse": 34,
+          "unchanged": 77,
+          "mean_delta": 0.0513,
+          "ci95": [
+            0.0212,
+            0.0839
+          ]
+        }
+      }
+    },
+    {
+      "title": "LTR impact: ltr vs bm25_spelling, all queries",
+      "result": {
+        "rerank": {
+          "queries": 2000,
+          "better": 1018,
+          "worse": 876,
+          "unchanged": 106,
+          "mean_delta": 0.0173,
+          "ci95": [
+            0.01,
+            0.0246
+          ]
+        },
+        "full": {
+          "queries": 2000,
+          "better": 985,
+          "worse": 706,
+          "unchanged": 309,
+          "mean_delta": 0.0323,
+          "ci95": [
+            0.0232,
+            0.0413
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 {
-  "system": "bm25_spelling",
+  "system": "ltr",
+  "model_version": "ltr-a5e0f89182d8",
   "metric": "ndcg@10",
   "golden_queries": 200,
-  "rerank": 0.7007,
-  "full": 0.3969
+  "rerank": 0.7179,
+  "full": 0.3943
 }

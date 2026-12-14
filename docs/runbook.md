@@ -69,3 +69,36 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
   `FEATURE_NAMES` (a mismatch raises on load instead of scoring with the wrong columns).
 - **Regression tests:** `tests/test_api.py::test_live_reranker_failure_falls_back_to_bm25_order`,
   `tests/test_features.py::test_missing_model_degrades_instead_of_failing`.
+
+## 9. ONNX export: `forward() got multiple values for argument 'use_cache'`
+- **Symptom:** `torch.onnx.export` of the Hugging Face BERT model fails with
+  `BertModel.forward() got multiple values for argument 'use_cache'`.
+- **Root cause:** the exporter passes the example inputs positionally; the model's positional
+  order does not match (`input_ids, attention_mask, token_type_ids` vs the forward signature).
+- **Fix:** export a small wrapper module that takes the three tensors and calls the model with
+  keyword arguments (`jobs/export_models.py`, `_Wrap`). Parity against sentence-transformers
+  is checked before anything is written.
+
+## 10. ONNX export: "Module onnx is not installed!"
+- **Symptom:** `torch.onnx.export` raises `Module onnx is not installed!`.
+- **Root cause:** recent torch needs the `onnx` package even for the TorchScript exporter.
+- **Fix:** `onnx` is in the local-only `embed` dependency group. Serving
+  and CI need only `onnxruntime`.
+
+## 11. Catalog embedding is slow (~60 products/s)
+- **Symptom:** `jobs/embed_catalog.py` logs about 60 products/s; 150K products take ~40 min.
+- **Root cause:** unsorted batches are padded to the longest text in the batch (128 tokens),
+  and other CPU-heavy work on the machine (tests, benchmarks) competes for the cores.
+- **Fix:** batches are length-sorted inside `BiEncoder.encode` (results returned in input
+  order); about 1.6x faster in isolation. The backfill is resumable, so it can be stopped and
+  restarted. CI does not re-embed: it loads the released embeddings (ADR 0005).
+- **Regression test:** `tests/test_pipeline.py` (encode order) and the CI gate.
+
+## 12. Vector search, LTR or cross-encoder fails or is slow at request time
+- **Behaviour:** the response stays 200 with `degraded: true` and one of `vector_unavailable`,
+  `vector_timeout`, `reranker_failed`, `cross_encoder_failed`, `cross_encoder_timeout`
+  (table in ADR 0005). `ranker` shows which stage produced the order.
+- **Debug:** `timings_ms` per stage in the response; for vectors check
+  `SELECT * FROM embedding_versions` and `build_meta['active_embedding_version']`; an LTR model
+  trained on another embedding version is refused at load (`ltr_model_unavailable` in the log).
+- **Regression tests:** `tests/test_pipeline.py` (one test per row).

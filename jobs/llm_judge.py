@@ -19,7 +19,7 @@ import random
 from collections import Counter
 
 from search.config import get_settings
-from search.db import connect
+from search.db import connect_batch
 from search.eval import llm_judge as lj
 from search.eval.metrics import cohen_kappa
 
@@ -201,7 +201,8 @@ if __name__ == "__main__":
     s = get_settings()
     out = s.eval.reports_dir / "llm_judge"
     judge = lj.Judge(offline=not args.live)
-    with connect(s, autocommit=True) as conn:
+    with connect_batch(s) as conn:
+        conn.autocommit = True
         if args.step == "validate":
             sample = validation_sample(conn)
             recs = judge.judge_all([p for p, _ in sample], "validate")

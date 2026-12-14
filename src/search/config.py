@@ -161,6 +161,8 @@ class Settings(BaseSettings):
     # Offline LLM judge only (never used while serving). Empty: the SDK falls back to the
     # `ant auth login` profile.
     anthropic_api_key: SecretStr | None = None
+    # Needed only when the API key is not scoped to a workspace (sent as a request header).
+    anthropic_workspace_id: str | None = None
 
     dataset: DatasetConfig = DatasetConfig()
     subset: SubsetConfig = SubsetConfig()

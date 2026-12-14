@@ -138,9 +138,12 @@ class Judge:
 
             from search.config import get_settings
 
-            key = get_settings().anthropic_api_key
+            s = get_settings()
+            key, workspace = s.anthropic_api_key, s.anthropic_workspace_id
             self._client = anthropic.Anthropic(
-                api_key=key.get_secret_value() if key else None, max_retries=5
+                api_key=key.get_secret_value() if key else None,
+                max_retries=5,
+                default_headers={"anthropic-workspace-id": workspace} if workspace else None,
             )
         return self._client
 

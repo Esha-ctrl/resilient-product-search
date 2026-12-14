@@ -1,0 +1,98 @@
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from search.retrieve import bm25
+from search.serve import app as app_module
+
+
+def failing_connect(*args, **kwargs):
+    raise psycopg.OperationalError("connection refused (simulated)")
+
+
+@pytest.fixture
+def client_db_down(monkeypatch):
+    monkeypatch.setattr(app_module, "connect", failing_connect)
+    with TestClient(app_module.app) as c:
+        yield c
+
+
+def test_db_down_returns_clear_degraded_response(client_db_down):
+    r = client_db_down.get("/search", params={"q": "running shoes"})
+    assert r.status_code == 503
+    body = r.json()
+    assert body["degraded"] is True
+    assert "postgres_unavailable" in body["fallbacks"]
+    assert "parser_resources_unavailable" in body["fallbacks"]
+    assert body["results"] == []
+    assert body["parsed"]["tokens"] == ["running", "shoes"]
+
+
+def test_query_validation(client_db_down):
+    assert client_db_down.get("/search", params={"q": ""}).status_code == 422
+    assert client_db_down.get("/search", params={"q": "x" * 201}).status_code == 422
+    assert client_db_down.get("/search", params={"q": "a", "k": 0}).status_code == 422
+    assert client_db_down.get("/search", params={"q": "a", "k": 101}).status_code == 422
+
+
+def test_health(client_db_down):
+    assert client_db_down.get("/health").json() == {"status": "ok"}
+
+
+def test_bm25_sql_uses_config_boosts_and_filters():
+    from search.config import SearchConfig
+
+    q = bm25.build_query(SearchConfig(), brand="nike", colour="black", candidates=["a"])
+    text = q.as_string(None)
+    assert '"title" ||| %(q)s::pdb.boost(3.0)' in text
+    assert '"description" ||| %(q)s::pdb.boost(1.0)' in text
+    assert "brand &&& %(brand)s::pdb.const(0)" in text
+    assert "color &&& %(colour)s::pdb.const(0)" in text
+    assert "product_id = ANY(%(candidates)s)" in text
+    assert text.endswith("ORDER BY score DESC, product_id LIMIT %(k)s")
+
+
+def test_matched_terms():
+    prod = {"title": "Red Running Shoes", "brand": "Nike", "description": "great for running"}
+    assert bm25.matched_terms(["running", "shoes", "nike"], prod) == {
+        "title": ["running", "shoes"],
+        "brand": ["nike"],
+        "description": ["running"],
+    }
+
+
+# ---- integration: needs `docker compose up -d` + ingest + build_index ----
+
+
+@pytest.fixture
+def live_client():
+    with TestClient(app_module.app) as c:
+        yield c
+
+
+@pytest.mark.integration
+def test_live_search_returns_results_with_explain(live_client):
+    r = live_client.get("/search", params={"q": "wireles mouse", "k": 5, "explain": True})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["degraded"] is False
+    assert body["parsed"]["corrections"] == {"wireles": "wireless"}
+    assert len(body["results"]) == 5
+    assert body["results"][0]["matched_terms"]
+    assert body["index_build_id"]
+
+
+@pytest.mark.integration
+def test_live_search_is_deterministic(live_client):
+    params = {"q": "usb c charger", "k": 50}
+    a = live_client.get("/search", params=params).json()["results"]
+    b = live_client.get("/search", params=params).json()["results"]
+    assert [(x["product_id"], x["score"]) for x in a] == [(x["product_id"], x["score"]) for x in b]
+
+
+@pytest.mark.integration
+def test_live_brand_filter(live_client):
+    r = live_client.get("/search", params={"q": "running shoes", "brand": "nike", "k": 10})
+    results = r.json()["results"]
+    assert results
+    assert all("nike" in x["brand"].lower() for x in results)

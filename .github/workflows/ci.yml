@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Every action is pinned to a full commit SHA (CLAUDE.md section 11).
+jobs:
+  lint-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: pip-audit (known vulnerabilities in locked dependencies)
+        run: |
+          uv export --locked --format requirements-txt --no-emit-project > requirements.txt
+          uvx pip-audit==2.10.1 --strict --require-hashes -r requirements.txt
+      - name: gitleaks (committed secrets)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  eval-gate:
+    runs-on: ubuntu-24.04
+    needs: lint-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - name: Generate an ephemeral random DB password (no defaults)
+        run: |
+          PW=$(uv run python -c "import secrets; print(secrets.token_urlsafe(32))")
+          echo "::add-mask::$PW"
+          printf 'POSTGRES_USER=search\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=search\nPOSTGRES_HOST=127.0.0.1\nPOSTGRES_PORT=5432\n' "$PW" > .env
+      - name: Start Postgres (pinned ParadeDB image)
+        run: docker compose up -d --wait
+      - name: Cache ESCI data (keyed by the pinned checksums in config)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/raw
+          key: esci-${{ hashFiles('src/search/config.py') }}
+      - run: uv run python jobs/ingest.py
+      - run: uv run python jobs/build_index.py
+      - run: uv run pytest -m integration
+      - name: Golden-set NDCG@10 gate
+        run: uv run python jobs/eval_gate.py

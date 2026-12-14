@@ -217,7 +217,7 @@ def environment(conn: psycopg.Connection) -> dict:
         ).stdout.strip()
         dirty = bool(
             subprocess.run(
-                ["git", "status", "--porcelain", "--untracked-files=no"],
+                ["git", "status", "--porcelain", "--untracked-files=no", "--", ".", ":!reports"],
                 cwd=ROOT,
                 capture_output=True,
                 text=True,

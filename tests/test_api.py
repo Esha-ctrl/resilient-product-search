@@ -96,3 +96,37 @@ def test_live_brand_filter(live_client):
     results = r.json()["results"]
     assert results
     assert all("nike" in x["brand"].lower() for x in results)
+
+
+class BrokenModel:
+    version = "broken"
+
+    def rank(self, *args, **kwargs):
+        raise RuntimeError("simulated reranker failure")
+
+
+@pytest.mark.integration
+def test_live_ltr_is_used_when_model_is_active(live_client):
+    body = live_client.get("/search", params={"q": "usb c charger", "k": 5}).json()
+    if live_client.app.state.search.model is None:
+        pytest.skip("no active LTR model")
+    assert body["ranker"] == "ltr"
+    assert body["model_version"].startswith("ltr-")
+    assert body["degraded"] is False
+
+
+@pytest.mark.integration
+def test_live_reranker_failure_falls_back_to_bm25_order(live_client):
+    state = live_client.app.state.search
+    original = state.model
+    state.model = BrokenModel()
+    try:
+        body = live_client.get("/search", params={"q": "usb c charger", "k": 10}).json()
+    finally:
+        state.model = original
+    assert body["ranker"] == "bm25"
+    assert body["degraded"] is True
+    assert "reranker_failed" in body["fallbacks"]
+    scores = [r["bm25_score"] for r in body["results"]]
+    assert len(scores) == 10
+    assert scores == sorted(scores, reverse=True)

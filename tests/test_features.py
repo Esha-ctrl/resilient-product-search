@@ -1,10 +1,10 @@
 import pytest
 
 from search.config import EvalConfig, Settings
+from search.pipeline import load_ltr
 from search.query.parse import QueryParser
 from search.rank.features import FEATURE_NAMES, FIELD_FEATURES, Product, pair_features
 from search.rank.ltr import LABEL_GRADES, label_gain
-from search.serve.app import AppState
 
 PARSER = QueryParser({"shoes": 10, "running": 10}, {"nike"}, spelling=False)
 
@@ -21,7 +21,7 @@ PRODUCT = Product(
 def test_feature_names_are_unique_and_cover_db_and_text_features():
     assert len(FEATURE_NAMES) == len(set(FEATURE_NAMES))
     text_features = set(pair_features(PARSER.parse("x"), PRODUCT))
-    db_features = {"bm25_all", *FIELD_FEATURES.values()}
+    db_features = {"bm25_all", "cosine", *FIELD_FEATURES.values()}
     assert text_features | db_features == set(FEATURE_NAMES)
     assert not text_features & db_features
 
@@ -55,7 +55,6 @@ def test_label_gain_matches_official_gains_by_grade():
 def test_missing_model_degrades_instead_of_failing(tmp_path):
     s = Settings()
     s.rank.model_dir = tmp_path  # no ACTIVE pointer
-    state = AppState(s)
-    state.load_model()
-    assert state.model is None
-    assert state.model_fallback == "ltr_model_unavailable"
+    model, problem = load_ltr(s, None)
+    assert model is None
+    assert problem == "ltr_model_unavailable"

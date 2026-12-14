@@ -19,9 +19,11 @@ import numpy as np
 import psycopg
 
 from search.config import Settings
+from search.embed.onnx_models import BiEncoder
 from search.query.parse import QueryParser
 from search.rank.features import FEATURE_NAMES, compute_features
 from search.rank.ltr import LABEL_GRADES, label_gain
+from search.retrieve import vector
 
 log = logging.getLogger(__name__)
 
@@ -54,13 +56,22 @@ def load_fold(conn: psycopg.Connection, fold: str) -> dict[int, tuple[str, dict[
 
 
 def build_dataset(
-    conn: psycopg.Connection, settings: Settings, parser: QueryParser, fold: str
+    conn: psycopg.Connection,
+    settings: Settings,
+    parser: QueryParser,
+    fold: str,
+    encoder: BiEncoder | None = None,
+    emb_table: str | None = None,
 ) -> Dataset:
     xs, ys, groups, qids = [], [], [], []
     for qid, (query, judged) in load_fold(conn, fold).items():
         cands = sorted(judged)
         p = parser.parse(query)
-        xs.append(compute_features(conn, p, cands, settings.search))
+        cos = None
+        if encoder is not None and emb_table is not None:
+            qvec = encoder.encode([query])[0]
+            cos = vector.cosine_for(conn, emb_table, qvec, cands)
+        xs.append(compute_features(conn, p, cands, settings.search, cos))
         ys.append(np.array([LABEL_GRADES[judged[c]] for c in cands]))
         groups.append(len(cands))
         qids.append(qid)
@@ -86,14 +97,25 @@ def params(settings: Settings) -> dict:
     }
 
 
-def train(conn: psycopg.Connection, settings: Settings) -> dict:
+def train(
+    conn: psycopg.Connection,
+    settings: Settings,
+    encoder: BiEncoder | None = None,
+    emb: dict | None = None,
+) -> dict:
+    """Train on train-split queries. With an encoder + active embedding version, the model
+    also uses the `cosine` feature (ADR 0005); otherwise it uses the phase 2 features."""
     t0 = time.perf_counter()
     s = settings.search
     parser = QueryParser.from_db(
         conn, spelling=s.spelling_enabled, min_token_len=s.spelling_min_token_len
     )
-    train_ds = build_dataset(conn, settings, parser, "train")
-    valid_ds = build_dataset(conn, settings, parser, "valid")
+    table = emb["table"] if emb and encoder else None
+    names = list(FEATURE_NAMES) if table else [n for n in FEATURE_NAMES if n != "cosine"]
+    cols = [FEATURE_NAMES.index(n) for n in names]
+    train_ds = build_dataset(conn, settings, parser, "train", encoder, table)
+    valid_ds = build_dataset(conn, settings, parser, "valid", encoder, table)
+    train_ds.x, valid_ds.x = train_ds.x[:, cols], valid_ds.x[:, cols]
     t_features = time.perf_counter() - t0
     log.info(
         "features: train %s (%d queries), valid %s (%d queries) in %.1fs",
@@ -109,7 +131,7 @@ def train(conn: psycopg.Connection, settings: Settings) -> dict:
         train_ds.x,
         train_ds.y,
         group=train_ds.groups,
-        feature_name=list(FEATURE_NAMES),
+        feature_name=names,
         free_raw_data=False,
     )
     dvalid = lgb.Dataset(valid_ds.x, valid_ds.y, group=valid_ds.groups, reference=dtrain)
@@ -134,7 +156,7 @@ def train(conn: psycopg.Connection, settings: Settings) -> dict:
     importance = {
         name: {"gain": round(float(g), 4), "splits": int(sp)}
         for name, g, sp in zip(
-            FEATURE_NAMES,
+            names,
             booster.feature_importance("gain", iteration=booster.best_iteration),
             booster.feature_importance("split", iteration=booster.best_iteration),
             strict=True,
@@ -143,7 +165,8 @@ def train(conn: psycopg.Connection, settings: Settings) -> dict:
     meta = {
         "version": version,
         "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "feature_names": list(FEATURE_NAMES),
+        "feature_names": names,
+        "embedding_version": emb["version"] if table else None,
         "params": p,
         "best_iteration": booster.best_iteration,
         f"valid_{key}": round(evals["valid"][key][booster.best_iteration - 1], 4),

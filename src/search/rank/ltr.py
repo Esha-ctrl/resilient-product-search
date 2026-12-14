@@ -28,6 +28,12 @@ def label_gain(gains: dict[str, float]) -> list[float]:
 class LtrModel:
     version: str
     booster: lgb.Booster
+    feature_names: tuple[str, ...]
+    embedding_version: str | None = None  # set when the model uses the `cosine` feature
+
+    @property
+    def needs_cosine(self) -> bool:
+        return "cosine" in self.feature_names
 
     def rank(
         self,
@@ -35,12 +41,16 @@ class LtrModel:
         p: ParsedQuery,
         candidates: list[str],
         cfg: SearchConfig,
+        cosine: dict[str, float] | None = None,
     ) -> list[tuple[str, float]]:
         """Return (product_id, score) sorted by score desc, ties broken by product_id."""
         if not candidates:
             return []
-        x = compute_features(conn, p, candidates, cfg)
-        scores = self.booster.predict(x, num_threads=1)
+        if self.needs_cosine and cosine is None:
+            raise ValueError(f"model {self.version} needs cosine similarities")
+        x = compute_features(conn, p, candidates, cfg, cosine)
+        cols = [FEATURE_NAMES.index(n) for n in self.feature_names]
+        scores = self.booster.predict(x[:, cols], num_threads=1)
         pairs = [(pid, round(float(s), 6)) for pid, s in zip(candidates, scores, strict=True)]
         return sorted(pairs, key=lambda t: (-t[1], t[0]))
 
@@ -56,6 +66,12 @@ def load_model(model_dir: Path, version: str | None = None) -> LtrModel:
         raise FileNotFoundError(f"no active LTR model in {model_dir}")
     path = model_dir / version
     meta = json.loads((path / "metadata.json").read_text(encoding="utf-8"))
-    if tuple(meta["feature_names"]) != FEATURE_NAMES:
-        raise ValueError(f"model {version} was trained with different features")
-    return LtrModel(version, lgb.Booster(model_file=str(path / "model.txt")))
+    unknown = set(meta["feature_names"]) - set(FEATURE_NAMES)
+    if unknown:
+        raise ValueError(f"model {version} uses unknown features: {sorted(unknown)}")
+    return LtrModel(
+        version,
+        lgb.Booster(model_file=str(path / "model.txt")),
+        tuple(meta["feature_names"]),
+        meta.get("embedding_version"),
+    )

@@ -48,6 +48,7 @@ FEATURE_NAMES: tuple[str, ...] = (
     "has_bullets",
     "has_description",
     "content_quality",  # 0..1 from field presence and title length only (ADR 0004)
+    "cosine",  # bi-encoder cosine(query, product) from the active embedding version (ADR 0005)
 )
 
 _NUM_RE = re.compile(r"\d")
@@ -147,9 +148,17 @@ def pair_features(p: ParsedQuery, prod: Product) -> dict[str, float]:
 
 
 def compute_features(
-    conn: psycopg.Connection, p: ParsedQuery, candidates: list[str], cfg: SearchConfig
+    conn: psycopg.Connection,
+    p: ParsedQuery,
+    candidates: list[str],
+    cfg: SearchConfig,
+    cosine: dict[str, float] | None = None,
 ) -> np.ndarray:
-    """Feature matrix, one row per candidate, columns in FEATURE_NAMES order."""
+    """Feature matrix, one row per candidate, columns in FEATURE_NAMES order.
+
+    `cosine` maps product_id -> bi-encoder similarity. When it is None the column is NaN, so a
+    model that needs it fails loudly instead of scoring with a silent zero.
+    """
     if not candidates:
         return np.zeros((0, len(FEATURE_NAMES)))
     combined = {
@@ -165,5 +174,6 @@ def compute_features(
         for field, name in FIELD_FEATURES.items():
             f[name] = per_field[field].get(pid, 0.0)
         f.update(pair_features(p, prod))
+        f["cosine"] = cosine.get(pid, 0.0) if cosine is not None else float("nan")
         rows.append([f[n] for n in FEATURE_NAMES])
     return np.asarray(rows, dtype=np.float64)

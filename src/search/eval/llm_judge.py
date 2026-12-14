@@ -70,7 +70,10 @@ def _clip(text: str | None) -> str:
 
 
 def render_prompt(pair: Pair, template: str | None = None) -> str:
-    template = template if template is not None else PROMPT_PATH.read_text(encoding="utf-8")
+    if template is None:
+        template = PROMPT_PATH.read_text(encoding="utf-8")
+    # Same bytes on every platform: a CRLF checkout must not change the prompt (cache key).
+    template = template.replace("\r\n", "\n")
     return template.format(
         query=pair.query,
         title=_clip(pair.title),

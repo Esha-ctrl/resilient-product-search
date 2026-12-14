@@ -96,3 +96,10 @@ def test_serving_code_never_imports_the_judge_or_sdk():
     ]:
         text = path.read_text(encoding="utf-8")
         assert "llm_judge" not in text and "anthropic" not in text, path
+
+
+def test_prompt_is_identical_with_crlf_line_endings():
+    template = lj.PROMPT_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert lj.render_prompt(PAIR, template) == lj.render_prompt(
+        PAIR, template.replace("\n", "\r\n")
+    )

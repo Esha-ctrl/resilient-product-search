@@ -1,0 +1,2 @@
+# Byte-identical on every platform: the judge prompt is part of the cache key.
+src/search/eval/prompts/*.txt text eol=lf

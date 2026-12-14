@@ -1,0 +1,32 @@
+{
+  "n_pairs": 200,
+  "n_no_answer": 0,
+  "accuracy": 0.65,
+  "cohen_kappa": 0.5333,
+  "binary_relevant_ES_accuracy": 0.795,
+  "binary_relevant_ES_kappa": 0.59,
+  "per_label_recall": {
+    "E": 0.68,
+    "S": 0.74,
+    "C": 0.68,
+    "I": 0.5
+  },
+  "confusion": {
+    "E->E": 34,
+    "E->S": 13,
+    "E->C": 1,
+    "E->I": 2,
+    "S->E": 5,
+    "S->S": 37,
+    "S->C": 1,
+    "S->I": 7,
+    "C->E": 2,
+    "C->S": 9,
+    "C->C": 34,
+    "C->I": 5,
+    "I->E": 6,
+    "I->S": 13,
+    "I->C": 6,
+    "I->I": 25
+  }
+}

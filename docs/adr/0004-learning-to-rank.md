@@ -21,7 +21,12 @@ the baseline on the eval set (principle 2), or it is removed.
   LightGBM's default exponential gains.
 - Deterministic: `deterministic = true`, fixed `seed`, `num_threads`, no bagging or feature
   subsampling. The model version is a content hash of the model text (`ltr-<sha256[:12]>`).
-  Retraining on the same data produced the same version.
+  Retraining on the same machine produced the same version. **Across platforms it does not:**
+  CI (Linux) trained `ltr-31725ab5396d`, while local (Windows) training produced
+  `ltr-a5e0f89182d8`. Both give identical golden-set NDCG@10 (CI run 49297017261). The model
+  text differs slightly (likely float formatting or split thresholds), so it is "deterministic
+  per platform, equivalent across platforms". Exact replay therefore pins the model **file**,
+  not just the training config (phase 5).
 - Stored in LightGBM's text format (no pickle) under `models/ltr/<version>/` with
   `metadata.json`. `models/ltr/ACTIVE` names the version being served (alias switch).
 - Runs and metrics are logged to MLflow (local SQLite store in `data/`, git-ignored).

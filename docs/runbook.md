@@ -47,3 +47,25 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
 - **Symptom:** `Usage: uv add --active <PACKAGES...>`.
 - **Root cause:** `--exact` belongs to `uv sync`, not `uv add`.
 - **Fix:** `uv add --bounds exact <pkg>` writes `pkg==x.y.z` to `pyproject.toml`.
+
+## 6. LightGBM: "Model format error, expect a tree here" (Windows)
+- **Symptom:** loading a freshly trained `model.txt` fails with `[LightGBM] [Fatal] Model format
+  error, expect a tree here`.
+- **Root cause:** `Path.write_text()` writes in text mode, which on Windows turns `\n` into
+  `\r\n`. LightGBM's model parser does not accept CRLF.
+- **Fix:** write the model with `newline="\n"` (`src/search/rank/train.py`).
+- **Regression test:** CI trains and loads the model (`eval-gate` job). Locally, the integration
+  test `test_live_ltr_is_used_when_model_is_active`.
+
+## 7. MLflow rejects metric name `valid_ndcg@10`
+- **Symptom:** `MlflowException: Invalid value "valid_ndcg@10" ... Names may only contain
+  alphanumerics, underscores ...`.
+- **Fix:** metric names are logged as `valid_ndcg_at_10`. The model metadata keeps `ndcg@10`.
+
+## 8. Reranker fails at request time
+- **Behaviour:** the API keeps BM25 order and returns `ranker: "bm25"`, `degraded: true`,
+  `fallbacks: ["reranker_failed"]`. If no model can be loaded at startup: `ltr_model_unavailable`.
+- **Debug:** check `models/ltr/ACTIVE` and that `metadata.json` feature names match
+  `FEATURE_NAMES` (a mismatch raises on load instead of scoring with the wrong columns).
+- **Regression tests:** `tests/test_api.py::test_live_reranker_failure_falls_back_to_bm25_order`,
+  `tests/test_features.py::test_missing_model_degrades_instead_of_failing`.

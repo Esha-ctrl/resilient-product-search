@@ -123,4 +123,13 @@ Explicitly **not** used:
 
 - The pgvector version pinned in the pg15/16/17 Dockerfiles (pg18 and pg19 were checked; we use pg18).
 - When and why Neon removed `pg_search`.
-- That the pinned image actually starts and `CREATE EXTENSION pg_search` succeeds. This is checked at the start of phase 1, when the image is first pulled.
+
+## Update 2026-12-14 (phase 1 start)
+
+- Verified: the pinned image starts (PostgreSQL 18.7), `pg_search` 0.28.0 loads, and
+  `shared_preload_libraries = pg_search,pg_cron,pg_stat_statements`.
+- The image's init script **already creates the `vector` extension (0.8.7)** in the default
+  database. `pg_search` still does not depend on it.
+- Verified: `USING paradedb` index syntax, `|||` / `&&&` match operators, `pdb.score()`,
+  `::pdb.boost(1.5)` (decimal factors work) and `::pdb.const(0)` all work, including with bind
+  parameters.

@@ -1,0 +1,115 @@
+"""All configuration in one place (CLAUDE.md section 12).
+
+Secrets come from the git-ignored `.env`. Everything that affects results (dataset commit,
+subset size, seeds, field boosts, gains) is pinned here so a run can be reproduced.
+"""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import BaseModel, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class DatasetFile(BaseModel):
+    name: str
+    sha256: str
+    size: int
+
+
+class DatasetConfig(BaseModel):
+    """ESCI, pinned to a commit; checksums are the Git LFS oids at that commit."""
+
+    repo: str = "amazon-science/esci-data"
+    commit: str = "7916cdf6ab75a462e77f20ab40428a10923998d5"
+    raw_dir: Path = ROOT / "data" / "raw"
+    examples: DatasetFile = DatasetFile(
+        name="shopping_queries_dataset_examples.parquet",
+        sha256="4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+        size=51286808,
+    )
+    products: DatasetFile = DatasetFile(
+        name="shopping_queries_dataset_products.parquet",
+        sha256="25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265",
+        size=1108857465,
+    )
+    locale: str = "us"
+
+    def url(self, f: DatasetFile) -> str:
+        return (
+            f"https://media.githubusercontent.com/media/{self.repo}/{self.commit}"
+            f"/shopping_queries_dataset/{f.name}"
+        )
+
+
+class SubsetConfig(BaseModel):
+    """How the product subset is built (ADR 0002)."""
+
+    size: int = 100_000
+    n_eval_queries: int = 2_000  # fixed random sample of test queries used for evaluation
+    n_golden_queries: int = 200  # subset of the eval queries, used by the CI gate
+    seed: int = 42
+
+
+class SearchConfig(BaseModel):
+    # Field boosts: title > brand > bullet points > description (CLAUDE.md phase 1).
+    # Chosen a priori, not tuned on test data. Phase 2 learns field weights with LTR.
+    boost_title: float = 3.0
+    boost_brand: float = 2.0
+    boost_bullet_point: float = 1.5
+    boost_description: float = 1.0
+    default_k: int = 20
+    max_k: int = 100
+    statement_timeout_ms: int = 2_000
+    # Query parsing. spelling_enabled is decided by measurement (reports/phase1_baseline).
+    spelling_enabled: bool = True
+    spelling_min_token_len: int = 4
+    spelling_min_term_freq: int = 3
+    brand_min_products: int = 5
+
+
+class EvalConfig(BaseModel):
+    # Official KDD Cup 2022 Task 1 gains (esci-data ranking/prepare_trec_eval_files.py,
+    # trec_eval -m 'ndcg.1=0,2=0.01,3=0.1,4=1').
+    gains: dict[str, float] = Field(
+        default_factory=lambda: {"E": 1.0, "S": 0.1, "C": 0.01, "I": 0.0}
+    )
+    ndcg_k: int = 10
+    recall_k: int = 100
+    reports_dir: Path = ROOT / "reports"
+    # CI gate: fail if golden-set NDCG@10 drops more than this vs the accepted run.
+    gate_max_drop: float = 0.01
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+
+    postgres_user: str = "search"
+    postgres_password: SecretStr = SecretStr("")
+    postgres_db: str = "search"
+    postgres_host: str = "127.0.0.1"
+    postgres_port: int = 5432
+
+    dataset: DatasetConfig = DatasetConfig()
+    subset: SubsetConfig = SubsetConfig()
+    search: SearchConfig = SearchConfig()
+    eval: EvalConfig = EvalConfig()
+
+    def conninfo(self) -> str:
+        from psycopg.conninfo import make_conninfo
+
+        return make_conninfo(
+            host=self.postgres_host,
+            port=self.postgres_port,
+            user=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            dbname=self.postgres_db,
+            application_name="resilient-product-search",
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

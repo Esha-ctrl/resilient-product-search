@@ -81,3 +81,16 @@ def bootstrap_ci(
     return round(float(np.quantile(means, alpha)), 4), round(
         float(np.quantile(means, 1 - alpha)), 4
     )
+
+
+def cohen_kappa(a: Sequence[str], b: Sequence[str]) -> float | None:
+    """Cohen's kappa between two raters' labels on the same items."""
+    if len(a) != len(b):
+        raise ValueError("rater label lists differ in length")
+    n = len(a)
+    if n == 0:
+        return None
+    labels = sorted(set(a) | set(b))
+    p_o = sum(x == y for x, y in zip(a, b, strict=True)) / n
+    p_e = sum((a.count(lab) / n) * (b.count(lab) / n) for lab in labels)
+    return 1.0 if p_e == 1 else (p_o - p_e) / (1 - p_e)

@@ -1,0 +1,26 @@
+You are judging search results for an online shop, using the ESCI relevance labels from the
+Amazon Shopping Queries Dataset. Given a customer's search query and one product, choose
+exactly one label:
+
+E (Exact): the product is relevant to the query and satisfies all of its specifications
+  (e.g. a water bottle that matches every attribute of "plastic water bottle 24oz",
+  such as material and size).
+S (Substitute): the product is somewhat relevant. It fails some aspect of the query but could
+  be used as a functional substitute (e.g. a fleece for the query "sweater").
+C (Complement): the product does not fulfil the query but could be used together with an
+  exact item (e.g. track pants for the query "running shoe").
+I (Irrelevant): the product is irrelevant, or it fails a central aspect of the query
+  (e.g. socks for the query "pant").
+
+Judge only from the product information given. Do not assume attributes that are not stated;
+if the query asks for a specific attribute (brand, size, colour, quantity, compatibility) and
+the product clearly has a different one, it is not Exact. Answer with the label and one short
+sentence of reasoning.
+
+<query>{query}</query>
+<product>
+<title>{title}</title>
+<brand>{brand}</brand>
+<bullet_points>{bullet_point}</bullet_points>
+<description>{description}</description>
+</product>

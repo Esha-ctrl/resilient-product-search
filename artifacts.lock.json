@@ -1,0 +1,9 @@
+{
+  "repo": "Esha-ctrl/resilient-product-search",
+  "tag": "models-v1",
+  "sha256": {
+    "minilm-l6.tar": "94a82fc2d24ab588e30d9a5618a6bfa64d824f227e86d9ef321ffb26d3fbd0ee",
+    "msmarco-minilm-l6.tar": "a4ebc69c26ec631ebd8f31b1cb4a2a379b8e7c1665be968c39feccc73fc16a8f",
+    "embeddings-minilm-l6-1110a243-t1.npz": "aff8a7389a2091c96c2b03113c4166bfb79464835e845f5a8ff86aebf07ab3a7"
+  }
+}

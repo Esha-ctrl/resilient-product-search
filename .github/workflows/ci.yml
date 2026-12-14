@@ -57,6 +57,12 @@ jobs:
           key: esci-${{ hashFiles('src/search/config.py') }}
       - run: uv run python jobs/ingest.py
       - run: uv run python jobs/build_index.py
+      - name: Fetch ONNX models + embeddings (release assets, sha256-pinned in artifacts.lock.json)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run python jobs/artifacts.py fetch
+      - name: Load embeddings, build HNSW, activate (no torch in CI)
+        run: uv run python jobs/embed_catalog.py
       - name: Train the LTR model (deterministic; train-split queries only)
         run: uv run python jobs/train_ltr.py
       - run: uv run pytest -m integration

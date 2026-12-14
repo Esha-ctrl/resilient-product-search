@@ -12,6 +12,7 @@ import platform
 import subprocess
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,11 +21,13 @@ import psycopg
 
 from search.config import ROOT, Settings
 from search.eval import metrics as m
-from search.query.parse import ParsedQuery, QueryParser
+from search.pipeline import Components, ce_rerank
+from search.query.parse import ParsedQuery
 from search.rank.ltr import LtrModel
-from search.retrieve import bm25
+from search.retrieve import bm25, fusion, vector
 
 MODES = ("rerank", "full")
+CE_DEPTHS = (20, 50, 100)
 
 
 @dataclass(frozen=True)
@@ -35,18 +38,170 @@ class EvalQuery:
     judged: dict[str, str]
 
 
+@dataclass
+class EvalContext:
+    conn: psycopg.Connection
+    settings: Settings
+    comps: Components  # parser (spelling on), encoders, served LTR model, active embeddings
+    ltr_phase2: LtrModel | None = None  # previous LTR model, for comparison only
+
+
+class QueryRun:
+    """One query in one mode. Each stage is computed once, timed, and shared by all systems.
+
+    rerank mode: every stage works on the judged candidates only.
+    full mode:   BM25 top 100 and exact vector top 100 over the whole catalog.
+    """
+
+    def __init__(self, ctx: EvalContext, q: EvalQuery, mode: str) -> None:
+        self.ctx, self.q, self.mode = ctx, q, mode
+        self.p: ParsedQuery = ctx.comps.parser.parse(q.query)
+        self.cands = sorted(q.judged) if mode == "rerank" else None
+        self.timings: dict[str, float] = {}
+        self._memo: dict[str, object] = {}
+
+    def _stage(self, name: str, fn):
+        if name not in self._memo:
+            t = time.perf_counter()
+            self._memo[name] = fn()
+            self.timings[name] = (time.perf_counter() - t) * 1000
+        return self._memo[name]
+
+    def bm25(self) -> list[str]:
+        def go():
+            s = self.ctx.settings
+            if self.cands is not None:
+                hits = bm25.search(
+                    self.ctx.conn, self.p.text, len(self.cands), s.search, candidates=self.cands
+                )
+                ranked = [h.product_id for h in hits]
+                seen = set(ranked)
+                return ranked + [c for c in self.cands if c not in seen]
+            hits = bm25.search(self.ctx.conn, self.p.text, s.rank.rerank_depth, s.search)
+            return [h.product_id for h in hits]
+
+        return self._stage("bm25", go)
+
+    def qvec(self):
+        c = self.ctx.comps
+        return self._stage("encode", lambda: c.bi_encoder.encode([self.q.query])[0])
+
+    def vector(self) -> tuple[list[str], dict[str, float]]:
+        def go():
+            c, e = self.ctx.comps, self.ctx.settings.embed
+            table = c.emb["table"]
+            if self.cands is not None:
+                cos = vector.cosine_for(self.ctx.conn, table, self.qvec(), self.cands)
+                return sorted(self.cands, key=lambda p: (-cos.get(p, -1.0), p)), cos
+            hits = vector.search(
+                self.ctx.conn,
+                table,
+                self.qvec(),
+                e.vector_k,
+                ef_search=e.hnsw_ef_search,
+                exact=True,
+            )
+            return [h.product_id for h in hits], {h.product_id: h.score for h in hits}
+
+        self.qvec()
+        return self._stage("vector", go)
+
+    def fused(self) -> list[str]:
+        k = self.ctx.settings.embed.rrf_k
+        b, (v, _) = self.bm25(), self.vector()
+        return self._stage("rrf", lambda: [p for p, _ in fusion.rrf([b, v], k)])
+
+    def ltr_phase2(self) -> list[str]:
+        model = self.ctx.ltr_phase2
+        b = self.bm25()
+        return self._stage(
+            "ltr_phase2",
+            lambda: [
+                p
+                for p, _ in model.rank(
+                    self.ctx.conn, self.p, self.cands or b, self.ctx.settings.search
+                )
+            ],
+        )
+
+    def ltr_hybrid(self) -> list[tuple[str, float]]:
+        fused = self.fused()
+        _, cos_known = self.vector()
+
+        def go():
+            c = self.ctx.comps
+            cands = self.cands or fused
+            cos = None
+            if c.ltr.needs_cosine:
+                missing = [p for p in cands if p not in cos_known]
+                cos = dict(cos_known)
+                cos.update(vector.cosine_for(self.ctx.conn, c.emb["table"], self.qvec(), missing))
+            return c.ltr.rank(self.ctx.conn, self.p, cands, self.ctx.settings.search, cos)
+
+        return self._stage("ltr", go)
+
+    def ce(self, depth: int) -> list[str]:
+        """Cross-encoder scores are computed once at the largest depth and reused for smaller
+        depths (a pair's score does not depend on the other pairs). Per-depth latency is
+        measured separately by jobs/latency_curve.py."""
+        ordered = self.ltr_hybrid()
+        full = self._stage(
+            "cross_encoder",
+            lambda: ce_rerank(
+                self.ctx.conn,
+                self.ctx.comps.cross_encoder,
+                self.q.query,
+                ordered,
+                max(CE_DEPTHS),
+            ),
+        )
+        scores = dict(full[: max(CE_DEPTHS)])
+        head = sorted(((p, scores[p]) for p, _ in ordered[:depth]), key=lambda t: (-t[1], t[0]))
+        return [p for p, _ in head] + [p for p, _ in ordered[depth:]]
+
+    def latency(self, stages: tuple[str, ...]) -> float | None:
+        if any(st not in self.timings for st in stages):
+            return None
+        return sum(self.timings[st] for st in stages)
+
+
 @dataclass(frozen=True)
 class System:
     name: str
-    spelling: bool
-    ltr: bool = False
+    rank: Callable[[QueryRun], list[str]]
+    stages: tuple[str, ...]  # for the (sequential) latency estimate; empty = not reported
+    needs: tuple[str, ...] = ()  # components that must be present
 
 
-SYSTEMS = (
-    System("bm25", spelling=False),
-    System("bm25_spelling", spelling=True),
-    System("ltr", spelling=True, ltr=True),  # BM25 (+spelling) candidates, LambdaMART order
-)
+def systems() -> tuple[System, ...]:
+    out = [
+        System("bm25_spelling", lambda r: r.bm25(), ("bm25",)),
+        System("ltr_phase2", lambda r: r.ltr_phase2(), ("bm25", "ltr_phase2"), ("ltr_phase2",)),
+        System("vector", lambda r: r.vector()[0], ("encode", "vector"), ("vector",)),
+        System("hybrid_rrf", lambda r: r.fused(), ("bm25", "encode", "vector", "rrf"), ("vector",)),
+        System(
+            "hybrid_ltr",
+            lambda r: [p for p, _ in r.ltr_hybrid()],
+            ("bm25", "encode", "vector", "rrf", "ltr"),
+            ("vector", "ltr"),
+        ),
+    ]
+    for d in CE_DEPTHS:
+        out.append(System(f"hybrid_ltr_ce{d}", lambda r, d=d: r.ce(d), (), ("vector", "ltr", "ce")))
+    return tuple(out)
+
+
+SYSTEMS = systems()
+
+
+def available(ctx: EvalContext, s: System) -> bool:
+    have = {
+        "vector": ctx.comps.bi_encoder is not None and ctx.comps.emb is not None,
+        "ltr": ctx.comps.ltr is not None,
+        "ce": ctx.comps.cross_encoder is not None,
+        "ltr_phase2": ctx.ltr_phase2 is not None,
+    }
+    return all(have[n] for n in s.needs)
 
 
 def load_eval_set(conn: psycopg.Connection, golden_only: bool = False) -> list[EvalQuery]:
@@ -87,85 +242,59 @@ def _query_metrics(mode: str, ranked: list[str], q: EvalQuery, s: Settings) -> d
     return out
 
 
-def run_query(
-    conn: psycopg.Connection,
-    parser: QueryParser,
-    mode: str,
-    q: EvalQuery,
-    s: Settings,
-    model: LtrModel | None = None,
-) -> tuple[list[str], float]:
-    p = parser.parse(q.query)
-    t0 = time.perf_counter()
-    if mode == "rerank":
-        cands = sorted(q.judged)
-        if model is not None:
-            ranked = [pid for pid, _ in model.rank(conn, p, cands, s.search)]
-        else:
-            hits = bm25.search(conn, p.text, len(cands), s.search, candidates=cands)
-            ranked = [h.product_id for h in hits]
-            seen = set(ranked)
-            ranked += [c for c in cands if c not in seen]  # unmatched: score 0, by product_id
-    elif model is not None:
-        hits = bm25.search(conn, p.text, s.rank.rerank_depth, s.search)
-        ranked = [pid for pid, _ in model.rank(conn, p, [h.product_id for h in hits], s.search)]
-    else:
-        ranked = [h.product_id for h in bm25.search(conn, p.text, s.eval.recall_k, s.search)]
-    return ranked, (time.perf_counter() - t0) * 1000
-
-
 def _aggregate(rows: list[dict]) -> dict:
     out: dict = {"n_queries": len(rows)}
     for key in rows[0]["metrics"] if rows else []:
         value, n = m.mean([r["metrics"][key] for r in rows])
         out[key] = None if value is None else round(value, 4)
         out[f"{key} n"] = n
-    lat = [r["latency_ms"] for r in rows]
-    out["latency_ms"] = {f"p{q}": round(m.percentile(lat, q) or 0, 2) for q in (50, 95, 99)}
+    lat = [r["latency_ms"] for r in rows if r["latency_ms"] is not None]
+    out["latency_ms"] = (
+        {f"p{q}": round(m.percentile(lat, q) or 0, 2) for q in (50, 95, 99)} if lat else None
+    )
     return out
 
 
 def evaluate(
-    conn: psycopg.Connection,
-    settings: Settings,
+    ctx: EvalContext,
     queries: list[EvalQuery],
-    model: LtrModel | None = None,
-    systems: tuple[System, ...] = SYSTEMS,
+    only: tuple[str, ...] | None = None,
 ) -> tuple[dict, list[dict]]:
-    """Evaluate each system in both modes. LTR systems are skipped when no model is given."""
-    base_parser = QueryParser.from_db(conn, min_token_len=settings.search.spelling_min_token_len)
-    seg_parser = base_parser  # segments always use the full parser (spelling on)
-    per_query: list[dict] = []
+    """Evaluate every available system in both modes. `only` restricts to named systems."""
+    settings = ctx.settings
+    chosen = [s for s in SYSTEMS if available(ctx, s) and (only is None or s.name in only)]
+    rows_by: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for mode in MODES:
+        for q in queries:
+            run = QueryRun(ctx, q, mode)
+            seg = segments(run.p)
+            corrections = run.p.corrections
+            for system in chosen:
+                ranked = system.rank(run)
+                rows_by[(system.name, mode)].append(
+                    {
+                        "system": system.name,
+                        "mode": mode,
+                        "query_id": q.query_id,
+                        "query": q.query,
+                        "golden": q.golden,
+                        "segments": seg,
+                        "corrections": corrections,
+                        "metrics": _query_metrics(mode, ranked, q, settings),
+                        "latency_ms": (
+                            round(lat, 3)
+                            if system.stages and (lat := run.latency(system.stages)) is not None
+                            else None
+                        ),
+                        "top10": ranked[:10],
+                    }
+                )
     summary: dict = {}
-    for system in systems:
-        if system.ltr and model is None:
-            continue
-        parser = QueryParser(
-            base_parser.lexicon,
-            base_parser.brands,
-            spelling=system.spelling,
-            min_token_len=settings.search.spelling_min_token_len,
-        )
+    per_query: list[dict] = []
+    for system in chosen:
         summary[system.name] = {}
         for mode in MODES:
-            rows = []
-            for q in queries:
-                ranked, ms = run_query(
-                    conn, parser, mode, q, settings, model if system.ltr else None
-                )
-                row = {
-                    "system": system.name,
-                    "mode": mode,
-                    "query_id": q.query_id,
-                    "query": q.query,
-                    "golden": q.golden,
-                    "segments": segments(seg_parser.parse(q.query)),
-                    "corrections": parser.parse(q.query).corrections,
-                    "metrics": _query_metrics(mode, ranked, q, settings),
-                    "latency_ms": round(ms, 3),
-                    "top10": ranked[:10],
-                }
-                rows.append(row)
+            rows = rows_by[(system.name, mode)]
             per_query.extend(rows)
             by_seg: dict[str, list[dict]] = defaultdict(list)
             for r in rows:
@@ -281,11 +410,12 @@ def render_markdown(report: dict, settings: Settings) -> str:
         for mode, res in modes.items():
             for scope in ("all", "golden"):
                 a = res[scope]
+                lat = a["latency_ms"] or {}
                 lines.append(
                     f"| {sys_name} | {mode}{' (golden)' if scope == 'golden' else ''} "
                     f"| {a['n_queries']} | {_fmt(a.get(f'ndcg@{k}'))} | {_fmt(a.get(f'mrr@{k}'))} "
                     f"| {_fmt(a.get(f'recall@{rk}'))} | {_fmt(a.get(f'unjudged@{k}'))} "
-                    f"| {a['latency_ms']['p50']} | {a['latency_ms']['p95']} |"
+                    f"| {lat.get('p50', 'n/a')} | {lat.get('p95', 'n/a')} |"
                 )
     for comp in report.get("comparisons", []):
         lines += [

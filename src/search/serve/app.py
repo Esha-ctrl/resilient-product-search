@@ -1,12 +1,14 @@
-"""Search API. Phase 1: BM25 only, no ML, no LLM.
+"""Search API. No LLM in the request path (principle 3).
 
 GET /search?q=...&k=20&brand=...&color=...&explain=true
-Every response carries `degraded` and the list of fallbacks that fired (principle 7).
+
+Pipeline (src/search/pipeline.py): parse -> [BM25 || vector] -> RRF -> LTR -> cross-encoder.
+Every response carries `degraded` and the fallbacks that fired (principle 7).
 """
 
 import logging
 import time
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from typing import Annotated
 
 import psycopg
@@ -16,8 +18,9 @@ from pydantic import BaseModel
 
 from search.config import Settings, get_settings
 from search.db import connect
+from search.pipeline import Components, load_components
+from search.pipeline import run as run_pipeline
 from search.query.parse import QueryParser
-from search.rank.ltr import LtrModel, load_model
 from search.retrieve import bm25
 
 log = logging.getLogger(__name__)
@@ -34,8 +37,9 @@ class ParsedOut(BaseModel):
 
 class ResultOut(BaseModel):
     product_id: str
-    score: float  # score of the ranker that produced the order (see `ranker`)
-    bm25_score: float
+    score: float  # score of the last stage that ordered the results (see `ranker`)
+    bm25_score: float | None
+    cosine: float | None
     title: str
     brand: str
     color: str
@@ -46,44 +50,31 @@ class SearchResponse(BaseModel):
     query: str
     parsed: ParsedOut
     results: list[ResultOut]
-    ranker: str  # "ltr" or "bm25"
+    ranker: str  # e.g. "bm25", "rrf", "ltr", "ltr+ce20"
     degraded: bool
     fallbacks: list[str]
     index_build_id: str | None
     model_version: str | None
+    embedding_version: str | None
     timings_ms: dict[str, float]
 
 
 class AppState:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.parser = QueryParser({}, set(), spelling=False)
-        self.parser_fallback: str | None = "parser_resources_unavailable"
+        self.comps = Components(settings=settings, parser=QueryParser({}, set(), spelling=False))
+        self.load_problems: list[str] = ["parser_resources_unavailable"]
         self.index_build_id: str | None = None
-        self.model: LtrModel | None = None
-        self.model_fallback: str | None = None
-
-    def load_model(self) -> None:
-        """Load the active LTR model. If it is missing or broken, serve BM25 order (degraded)."""
-        if not self.settings.rank.enabled:
-            return
-        try:
-            self.model = load_model(self.settings.rank.model_dir)
-        except Exception:  # missing file, feature mismatch, or a LightGBM parse error
-            log.exception("could not load LTR model; serving BM25 order")
-            self.model_fallback = "ltr_model_unavailable"
 
     def load(self) -> None:
-        """Load lexicon and brands. If the DB is unreachable, run without them (degraded)."""
-        s = self.settings.search
+        """Load parser resources and models. Anything missing degrades, never crashes."""
         try:
             with connect(self.settings, autocommit=True) as conn:
-                self.parser = QueryParser.from_db(
-                    conn, spelling=s.spelling_enabled, min_token_len=s.spelling_min_token_len
+                self.comps, self.load_problems = load_components(
+                    conn, self.settings, with_cross_encoder=self.settings.embed.ce_depth > 0
                 )
                 row = conn.execute("SELECT value FROM build_meta WHERE key = 'index'").fetchone()
                 self.index_build_id = row[0]["build_id"] if row else None
-            self.parser_fallback = None
         except psycopg.Error:
             log.exception("could not load parser resources; spelling and brands disabled")
 
@@ -92,12 +83,11 @@ class AppState:
 async def lifespan(app: FastAPI):
     state = AppState(get_settings())
     state.load()
-    state.load_model()
     app.state.search = state
     yield
 
 
-app = FastAPI(title="Resilient Product Search", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Resilient Product Search", version="0.3.0", lifespan=lifespan)
 
 
 def get_state(request: Request) -> AppState:
@@ -119,14 +109,12 @@ def search(
     explain: bool = False,
 ):
     s = state.settings.search
+    comps = state.comps
     k = min(k or s.default_k, s.max_k)
-    fallbacks = [f for f in (state.parser_fallback, state.model_fallback) if f]
-    model = state.model
-    timings: dict[str, float] = {}
-
+    fallbacks = list(state.load_problems)
     t0 = time.perf_counter()
-    p = state.parser.parse(q)
-    timings["parse"] = round((time.perf_counter() - t0) * 1000, 3)
+    p = comps.parser.parse(q)
+    parse_ms = round((time.perf_counter() - t0) * 1000, 3)
     parsed = ParsedOut(
         tokens=p.tokens,
         search_text=p.text,
@@ -136,72 +124,72 @@ def search(
         sizes=p.sizes,
     )
 
-    depth = max(k, state.settings.rank.rerank_depth) if model else k
-    ranker = "bm25"
-    try:
-        t1 = time.perf_counter()
-        with connect(state.settings, autocommit=True) as conn:
-            hits = bm25.search(conn, p.text, depth, s, brand=brand, colour=color)
-            timings["retrieve"] = round((time.perf_counter() - t1) * 1000, 3)
-            bm25_scores = {h.product_id: h.score for h in hits}
-            ordered = [(h.product_id, h.score) for h in hits]
-            if model and hits:
-                t_r = time.perf_counter()
-                try:
-                    ordered = model.rank(conn, p, [h.product_id for h in hits], s)
-                    ranker = "ltr"
-                except Exception:  # degrade, don't fail: keep BM25 order
-                    log.exception("reranker failed; serving BM25 order")
-                    fallbacks.append("reranker_failed")
-                timings["rerank"] = round((time.perf_counter() - t_r) * 1000, 3)
-            ordered = ordered[:k]
-            t2 = time.perf_counter()
-            rows = conn.execute(
-                "SELECT product_id, title, brand, color, bullet_point, description "
-                "FROM products WHERE product_id = ANY(%s)",
-                [[pid for pid, _ in ordered]],
-            ).fetchall()
-            timings["fetch"] = round((time.perf_counter() - t2) * 1000, 3)
-    except psycopg.Error:
-        log.exception("search backend failed")
+    def degraded_503(timings: dict[str, float]) -> JSONResponse:
         body = SearchResponse(
             query=q,
             parsed=parsed,
             results=[],
-            ranker=ranker,
+            ranker="none",
             degraded=True,
-            fallbacks=[*fallbacks, "postgres_unavailable"],
+            fallbacks=sorted({*fallbacks, "postgres_unavailable"}),
             index_build_id=state.index_build_id,
-            model_version=model.version if model else None,
+            model_version=None,
+            embedding_version=None,
             timings_ms=timings,
         )
         return JSONResponse(status_code=503, content=body.model_dump())
 
+    try:
+        with ExitStack() as stack:
+            conn = stack.enter_context(connect(state.settings, autocommit=True))
+            vec_conn = None
+            if comps.emb is not None and comps.bi_encoder is not None:
+                try:
+                    vec_conn = stack.enter_context(connect(state.settings, autocommit=True))
+                except psycopg.Error:
+                    log.exception("second connection failed; vector branch disabled")
+            result = run_pipeline(conn, vec_conn, comps, q, p, k, brand=brand, colour=color)
+            t_fetch = time.perf_counter()
+            rows = conn.execute(
+                "SELECT product_id, title, brand, color, bullet_point, description "
+                "FROM products WHERE product_id = ANY(%s)",
+                [[pid for pid, _ in result.ordered]],
+            ).fetchall()
+            result.timings_ms["fetch"] = round((time.perf_counter() - t_fetch) * 1000, 3)
+    except psycopg.Error:
+        log.exception("search backend failed")
+        return degraded_503({"parse": parse_ms})
+
+    fallbacks = sorted({*fallbacks, *result.fallbacks})
     cols = ("product_id", "title", "brand", "color", "bullet_point", "description")
     products = {r[0]: dict(zip(cols, r, strict=True)) for r in rows}
     results = []
-    for pid, score in ordered:
+    for pid, score in result.ordered:
         prod = products.get(pid, {})
         results.append(
             ResultOut(
                 product_id=pid,
                 score=score,
-                bm25_score=bm25_scores[pid],
+                bm25_score=result.bm25_scores.get(pid),
+                cosine=result.cosine.get(pid),
                 title=prod.get("title", ""),
                 brand=prod.get("brand", ""),
                 color=prod.get("color", ""),
                 matched_terms=bm25.matched_terms(p.search_tokens, prod) if explain else None,
             )
         )
+    timings = {"parse": parse_ms, **result.timings_ms}
     timings["total"] = round((time.perf_counter() - t0) * 1000, 3)
+    vector_used = comps.emb is not None and "vector_unavailable" not in fallbacks
     return SearchResponse(
         query=q,
         parsed=parsed,
         results=results,
-        ranker=ranker,
+        ranker=result.ranker,
         degraded=bool(fallbacks),
         fallbacks=fallbacks,
         index_build_id=state.index_build_id,
-        model_version=model.version if ranker == "ltr" and model else None,
+        model_version=comps.ltr.version if comps.ltr and "ltr" in result.ranker else None,
+        embedding_version=comps.emb["version"] if vector_used else None,
         timings_ms=timings,
     )

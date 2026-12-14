@@ -100,33 +100,69 @@ def test_live_brand_filter(live_client):
 
 class BrokenModel:
     version = "broken"
+    needs_cosine = False
 
     def rank(self, *args, **kwargs):
         raise RuntimeError("simulated reranker failure")
 
 
+class BrokenEncoder:
+    def encode(self, *args, **kwargs):
+        raise RuntimeError("simulated encoder failure")
+
+
 @pytest.mark.integration
 def test_live_ltr_is_used_when_model_is_active(live_client):
     body = live_client.get("/search", params={"q": "usb c charger", "k": 5}).json()
-    if live_client.app.state.search.model is None:
+    if live_client.app.state.search.comps.ltr is None:
         pytest.skip("no active LTR model")
-    assert body["ranker"] == "ltr"
+    assert body["ranker"].startswith("ltr")
     assert body["model_version"].startswith("ltr-")
     assert body["degraded"] is False
 
 
 @pytest.mark.integration
-def test_live_reranker_failure_falls_back_to_bm25_order(live_client):
-    state = live_client.app.state.search
-    original = state.model
-    state.model = BrokenModel()
+def test_live_hybrid_uses_vectors_when_active(live_client):
+    if live_client.app.state.search.comps.emb is None:
+        pytest.skip("no active embedding version")
+    body = live_client.get("/search", params={"q": "usb c charger", "k": 10}).json()
+    assert body["degraded"] is False
+    assert body["embedding_version"]
+    assert "vector" in body["timings_ms"] and "encode" in body["timings_ms"]
+    assert all(r["cosine"] is not None for r in body["results"])
+
+
+@pytest.mark.integration
+def test_live_reranker_failure_falls_back_to_fused_order(live_client):
+    comps = live_client.app.state.search.comps
+    original = comps.ltr
+    comps.ltr = BrokenModel()
     try:
         body = live_client.get("/search", params={"q": "usb c charger", "k": 10}).json()
     finally:
-        state.model = original
-    assert body["ranker"] == "bm25"
+        comps.ltr = original
+    assert body["ranker"] in ("rrf", "bm25")
     assert body["degraded"] is True
     assert "reranker_failed" in body["fallbacks"]
-    scores = [r["bm25_score"] for r in body["results"]]
+    scores = [r["score"] for r in body["results"]]
     assert len(scores) == 10
     assert scores == sorted(scores, reverse=True)
+
+
+@pytest.mark.integration
+def test_live_vector_failure_falls_back_to_bm25(live_client):
+    comps = live_client.app.state.search.comps
+    if comps.emb is None:
+        pytest.skip("no active embedding version")
+    original = comps.bi_encoder
+    comps.bi_encoder = BrokenEncoder()
+    try:
+        r = live_client.get("/search", params={"q": "usb c charger", "k": 10})
+    finally:
+        comps.bi_encoder = original
+    body = r.json()
+    assert r.status_code == 200
+    assert body["degraded"] is True
+    assert "vector_unavailable" in body["fallbacks"]
+    assert body["embedding_version"] is None
+    assert len(body["results"]) == 10

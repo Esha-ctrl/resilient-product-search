@@ -9,6 +9,8 @@ from averages; the number of included queries is always reported.
 import math
 from collections.abc import Mapping, Sequence
 
+import numpy as np
+
 Judgements = Mapping[str, str]  # product_id -> ESCI label
 
 
@@ -64,3 +66,18 @@ def percentile(values: Sequence[float], q: float) -> float | None:
     s = sorted(values)
     rank = max(1, math.ceil(q / 100 * len(s)))
     return s[rank - 1]
+
+
+def bootstrap_ci(
+    deltas: Sequence[float], n_resamples: int = 10_000, seed: int = 0, level: float = 0.95
+) -> tuple[float | None, float | None]:
+    """Percentile bootstrap CI of the mean of paired per-query differences (seeded)."""
+    if not deltas:
+        return None, None
+    d = np.asarray(deltas, dtype=np.float64)
+    rng = np.random.default_rng(seed)
+    means = d[rng.integers(0, len(d), size=(n_resamples, len(d)))].mean(axis=1)
+    alpha = (1 - level) / 2
+    return round(float(np.quantile(means, alpha)), 4), round(
+        float(np.quantile(means, 1 - alpha)), 4
+    )

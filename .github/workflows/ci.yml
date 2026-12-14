@@ -57,6 +57,8 @@ jobs:
           key: esci-${{ hashFiles('src/search/config.py') }}
       - run: uv run python jobs/ingest.py
       - run: uv run python jobs/build_index.py
+      - name: Train the LTR model (deterministic; train-split queries only)
+        run: uv run python jobs/train_ltr.py
       - run: uv run pytest -m integration
       - name: Golden-set NDCG@10 gate
         run: uv run python jobs/eval_gate.py

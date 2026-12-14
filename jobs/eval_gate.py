@@ -11,7 +11,8 @@ import sys
 
 from search.config import get_settings
 from search.db import connect
-from search.eval.run import evaluate, load_eval_set
+from search.eval.run import SYSTEMS, evaluate, load_eval_set
+from search.rank.ltr import load_model
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
@@ -19,11 +20,16 @@ if __name__ == "__main__":
     args = ap.parse_args()
 
     s = get_settings()
-    system = "bm25_spelling" if s.search.spelling_enabled else "bm25"
+    # Gate the system that is actually served.
+    model = load_model(s.rank.model_dir) if s.rank.enabled else None
+    bm25_system = "bm25_spelling" if s.search.spelling_enabled else "bm25"
+    system = "ltr" if model else bm25_system
     key = f"ndcg@{s.eval.ndcg_k}"
     with connect(s, autocommit=True) as conn:
         conn.execute("SET paradedb.planner_warnings = off")
-        summary, _ = evaluate(conn, s, load_eval_set(conn, golden_only=True))
+        queries = load_eval_set(conn, golden_only=True)
+        systems = tuple(x for x in SYSTEMS if x.name == system)
+        summary, _ = evaluate(conn, s, queries, model, systems)
     current = {mode: summary[system][mode]["all"][key] for mode in ("rerank", "full")}
     path = s.eval.reports_dir / "accepted" / "golden.json"
 
@@ -31,6 +37,7 @@ if __name__ == "__main__":
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "system": system,
+            "model_version": model.version if model else None,
             "metric": key,
             "golden_queries": s.subset.n_golden_queries,
             **current,
@@ -40,6 +47,7 @@ if __name__ == "__main__":
         sys.exit(0)
 
     accepted = json.loads(path.read_text(encoding="utf-8"))
+    print(f"gating system {system} (accepted run: {accepted['system']})")
     failed = False
     for mode, value in current.items():
         drop = accepted[mode] - value

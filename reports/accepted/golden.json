@@ -1,0 +1,7 @@
+{
+  "system": "bm25_spelling",
+  "metric": "ndcg@10",
+  "golden_queries": 200,
+  "rerank": 0.7007,
+  "full": 0.3969
+}

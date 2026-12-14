@@ -47,9 +47,11 @@ class DatasetConfig(BaseModel):
 class SubsetConfig(BaseModel):
     """How the product subset is built (ADR 0002)."""
 
-    size: int = 100_000
+    size: int = 150_000  # raised from 100K in phase 2 to hold LTR training products (ADR 0004)
     n_eval_queries: int = 2_000  # fixed random sample of test queries used for evaluation
     n_golden_queries: int = 200  # subset of the eval queries, used by the CI gate
+    n_train_queries: int = 2_500  # train-split queries for LTR training
+    n_valid_queries: int = 500  # train-split queries for LTR early stopping (never test)
     seed: int = 42
 
 
@@ -68,6 +70,25 @@ class SearchConfig(BaseModel):
     spelling_min_token_len: int = 4
     spelling_min_term_freq: int = 3
     brand_min_products: int = 5
+
+
+class RankConfig(BaseModel):
+    """LightGBM LambdaMART reranker (ADR 0004)."""
+
+    enabled: bool = True  # serve LTR on top of BM25; falls back to BM25 order if unavailable
+    rerank_depth: int = 100  # BM25 candidates reranked per query
+    model_dir: Path = ROOT / "models" / "ltr"
+    mlflow_tracking_uri: str = f"sqlite:///{(ROOT / 'data' / 'mlflow.db').as_posix()}"
+    mlflow_artifacts: Path = ROOT / "data" / "mlflow-artifacts"
+    # Training. Deterministic: fixed seed, deterministic=True, fixed thread count, no bagging.
+    seed: int = 42
+    num_threads: int = 4
+    learning_rate: float = 0.05
+    num_leaves: int = 31
+    min_data_in_leaf: int = 50
+    max_rounds: int = 2_000
+    early_stopping_rounds: int = 100
+    lambdarank_truncation_level: int = 20
 
 
 class EvalConfig(BaseModel):
@@ -95,6 +116,7 @@ class Settings(BaseSettings):
     dataset: DatasetConfig = DatasetConfig()
     subset: SubsetConfig = SubsetConfig()
     search: SearchConfig = SearchConfig()
+    rank: RankConfig = RankConfig()
     eval: EvalConfig = EvalConfig()
 
     def conninfo(self) -> str:

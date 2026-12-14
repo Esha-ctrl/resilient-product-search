@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS eval_queries (
     golden   boolean NOT NULL
 );
 
+-- Train-split queries used to train (fold = train) and early-stop (fold = valid) the LTR model.
+CREATE TABLE IF NOT EXISTS ltr_queries (
+    query_id bigint PRIMARY KEY,
+    fold     text NOT NULL CHECK (fold IN ('train', 'valid'))
+);
+
 -- Vocabulary for dictionary-based spelling correction, built from the catalog.
 CREATE TABLE IF NOT EXISTS lexicon (
     term text PRIMARY KEY,

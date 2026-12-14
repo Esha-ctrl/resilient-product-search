@@ -63,15 +63,24 @@ def fetch_verified(cfg: DatasetConfig, f: DatasetFile) -> Path:
 class Subset:
     eval_query_ids: list[int]
     golden_query_ids: list[int]
+    train_query_ids: list[int]  # LTR training queries (train split)
+    valid_query_ids: list[int]  # LTR early-stopping queries (train split, disjoint)
     product_ids: list[str]  # sorted
-    n_required: int  # labelled products of the eval queries
+    n_required: int  # labelled products of the eval + train/valid queries
+
+
+def _labelled(rows: pa.Table, qids: list[int]) -> set[str]:
+    return set(
+        pc.unique(rows.filter(pc.is_in(rows["query_id"], pa.array(qids)))["product_id"]).to_pylist()
+    )
 
 
 def choose_subset(examples: pa.Table, all_product_ids: list[str], cfg: SubsetConfig) -> Subset:
-    """Pick eval queries, golden queries and the product subset (ADR 0002).
+    """Pick eval, golden, train and valid queries and the product subset (ADR 0002, 0004).
 
-    Every labelled product of every eval query is included; the rest is a seeded random fill.
-    Raises instead of dropping labelled products when the target size is too small.
+    Every labelled product of every selected query is included; the rest is a seeded random
+    fill. Raises instead of dropping labelled products when the target size is too small.
+    Eval queries come only from the test split; train/valid only from the train split.
     """
     test = examples.filter(pc.equal(examples["split"], "test"))
     test_qids = sorted(pc.unique(test["query_id"]).to_pylist())
@@ -79,16 +88,24 @@ def choose_subset(examples: pa.Table, all_product_ids: list[str], cfg: SubsetCon
     eval_qids = sorted(rng.sample(test_qids, min(cfg.n_eval_queries, len(test_qids))))
     golden = sorted(random.Random(cfg.seed + 1).sample(eval_qids, cfg.n_golden_queries))
 
-    eval_rows = test.filter(pc.is_in(test["query_id"], pa.array(eval_qids)))
-    required = set(pc.unique(eval_rows["product_id"]).to_pylist())
+    train = examples.filter(pc.equal(examples["split"], "train"))
+    train_all = sorted(pc.unique(train["query_id"]).to_pylist())
+    n_ltr = min(cfg.n_train_queries + cfg.n_valid_queries, len(train_all))
+    ltr_qids = random.Random(cfg.seed + 2).sample(train_all, n_ltr)
+    valid_qids = sorted(ltr_qids[: cfg.n_valid_queries])
+    train_qids = sorted(ltr_qids[cfg.n_valid_queries :])
+
+    required = _labelled(test, eval_qids) | _labelled(train, ltr_qids)
     if len(required) > cfg.size:
         raise ValueError(
-            f"{len(required)} labelled products needed for {len(eval_qids)} eval queries, "
-            f"but subset size is {cfg.size}. Increase subset.size or lower n_eval_queries."
+            f"{len(required)} labelled products needed for the selected queries, "
+            f"but subset size is {cfg.size}. Increase subset.size or select fewer queries."
         )
     pool = sorted(set(all_product_ids) - required)
     fill = rng.sample(pool, min(cfg.size - len(required), len(pool)))
-    return Subset(eval_qids, golden, sorted(required | set(fill)), len(required))
+    return Subset(
+        eval_qids, golden, train_qids, valid_qids, sorted(required | set(fill)), len(required)
+    )
 
 
 def load_examples(path: Path, locale: str) -> pa.Table:
@@ -134,17 +151,20 @@ def ingest(conn: psycopg.Connection, settings: Settings) -> dict:
     examples = load_examples(ex_path, cfg.locale)
     subset = choose_subset(examples, us_product_ids(pr_path, cfg.locale), settings.subset)
     log.info(
-        "subset: %d products (%d labelled for %d eval queries)",
+        "subset: %d products (%d labelled for %d eval + %d LTR queries)",
         len(subset.product_ids),
         subset.n_required,
         len(subset.eval_query_ids),
+        len(subset.train_query_ids) + len(subset.valid_query_ids),
     )
 
     with conn.transaction():
         ensure_schema(conn)
         # Indexes on products are rebuilt by the index job (jobs/build_index.py).
         conn.execute("DROP INDEX IF EXISTS products_bm25")
-        conn.execute("TRUNCATE products, queries, judgements, eval_queries, lexicon, brands")
+        conn.execute(
+            "TRUNCATE products, queries, judgements, eval_queries, ltr_queries, lexicon, brands"
+        )
         with conn.cursor() as cur:
             with cur.copy(
                 "COPY products (product_id, title, brand, color, bullet_point, description) "
@@ -169,6 +189,12 @@ def ingest(conn: psycopg.Connection, settings: Settings) -> dict:
                 for qid in subset.eval_query_ids:
                     cp.write_row((qid, qid in golden))
 
+            with cur.copy("COPY ltr_queries (query_id, fold) FROM STDIN") as cp:
+                for qid in subset.train_query_ids:
+                    cp.write_row((qid, "train"))
+                for qid in subset.valid_query_ids:
+                    cp.write_row((qid, "valid"))
+
         if n_products != len(subset.product_ids):
             raise RuntimeError(f"expected {len(subset.product_ids)} products, got {n_products}")
 
@@ -183,6 +209,8 @@ def ingest(conn: psycopg.Connection, settings: Settings) -> dict:
             "n_required_products": subset.n_required,
             "n_eval_queries": len(subset.eval_query_ids),
             "n_golden_queries": len(golden),
+            "n_train_queries": len(subset.train_query_ids),
+            "n_valid_queries": len(subset.valid_query_ids),
         }
         conn.execute(
             "INSERT INTO build_meta (key, value) VALUES ('ingest', %s) "

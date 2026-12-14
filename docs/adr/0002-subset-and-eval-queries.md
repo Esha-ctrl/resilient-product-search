@@ -53,3 +53,10 @@ Option 2.
 - Phase 2 (LTR on train queries) must extend the subset with the labelled products of its
   training queries, or compute BM25 features outside the catalog. This is decided in phase 2.
 - Scaling up means raising `subset.size` and `subset.n_eval_queries` together.
+
+## Update 2026-12-14 (phase 2)
+
+The default subset grew to **150,000** products so that it also holds the judged products of
+3,000 train-split LTR queries (2,500 train / 500 early-stopping). The eval sample is
+unchanged: same seed, same 2,000 test queries, same 200 golden queries. Required labelled
+products: 95,060, plus 54,940 random fill. See ADR 0004.

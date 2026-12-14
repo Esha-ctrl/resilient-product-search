@@ -72,6 +72,52 @@ class SearchConfig(BaseModel):
     brand_min_products: int = 5
 
 
+class ModelSpec(BaseModel):
+    repo: str
+    revision: str  # Hugging Face commit hash: never a branch or tag
+    name: str  # short name used in versions and paths
+
+
+class EmbedConfig(BaseModel):
+    """Bi-encoder retrieval, hybrid fusion and cross-encoder rerank (ADR 0005)."""
+
+    bi_encoder: ModelSpec = ModelSpec(
+        repo="sentence-transformers/all-MiniLM-L6-v2",
+        revision="1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+        name="minilm-l6",
+    )
+    cross_encoder: ModelSpec = ModelSpec(
+        repo="cross-encoder/ms-marco-MiniLM-L6-v2",
+        revision="233902d25c440f23af6f7d6e94d2946bac0bee0a",
+        name="msmarco-minilm-l6",
+    )
+    hf_dir: Path = ROOT / "models" / "hf"  # pinned safetensors downloads (embed group only)
+    onnx_dir: Path = ROOT / "models" / "onnx"  # our own ONNX exports, used for serving
+    doc_text_version: str = "t1"  # bump when doc_text() changes -> new embedding version
+    dims: int = 384
+    doc_max_tokens: int = 128
+    query_max_tokens: int = 32
+    ce_max_tokens: int = 128
+    batch_size: int = 64
+    onnx_threads: int = 4  # per serving session (query encoder, cross-encoder)
+    batch_threads: int = 8  # catalog backfill job
+    cache_dir: Path = ROOT / "data" / "embeddings"  # exported embeddings (CI restores these)
+    # HNSW (pgvector). ef_search is fixed for determinism (CLAUDE.md phase 5).
+    hnsw_m: int = 16
+    hnsw_ef_construction: int = 64
+    hnsw_ef_search: int = 100
+    vector_k: int = 100  # vector candidates per query
+    vector_timeout_ms: int = 1000  # query encoding + ANN; on timeout serve BM25 only
+    rrf_k: int = 60  # reciprocal rank fusion constant
+    # Cross-encoder rerank depth served online (0 = off). Chosen from the latency/quality curve.
+    ce_depth: int = 0
+    ce_timeout_ms: int = 300
+
+    def embedding_version(self) -> str:
+        b = self.bi_encoder
+        return f"{b.name}-{b.revision[:8]}-{self.doc_text_version}"
+
+
 class RankConfig(BaseModel):
     """LightGBM LambdaMART reranker (ADR 0004)."""
 
@@ -112,10 +158,14 @@ class Settings(BaseSettings):
     postgres_db: str = "search"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
+    # Offline LLM judge only (never used while serving). Empty: the SDK falls back to the
+    # `ant auth login` profile.
+    anthropic_api_key: SecretStr | None = None
 
     dataset: DatasetConfig = DatasetConfig()
     subset: SubsetConfig = SubsetConfig()
     search: SearchConfig = SearchConfig()
+    embed: EmbedConfig = EmbedConfig()
     rank: RankConfig = RankConfig()
     eval: EvalConfig = EvalConfig()
 

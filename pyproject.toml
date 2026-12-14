@@ -5,15 +5,18 @@ description = "Production-style product search on Amazon ESCI: classical IR firs
 readme = "README.md"
 requires-python = "==3.12.*"
 dependencies = [
+    "anthropic==2.20.0",
     "fastapi==0.168.0",
     "lightgbm==4.7.0",
     "mlflow==3.18.1",
     "numpy==2.5.5",
+    "onnxruntime==1.32.0",
     "psycopg[binary]==3.3.10",
     "pyarrow==26.0.1",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "scipy==1.18.1",
+    "tokenizers==0.23.3",
     "uvicorn==0.56.0",
 ]
 
@@ -41,4 +44,10 @@ dev = [
     "httpx==0.29.0",
     "pytest==9.2.0",
     "ruff==0.17.7",
+]
+embed = [
+    "huggingface-hub==2.7.0",
+    "onnx==1.23.2",
+    "sentence-transformers==6.3.0",
+    "torch==2.15.0",
 ]

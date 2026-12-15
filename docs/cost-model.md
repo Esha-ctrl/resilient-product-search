@@ -42,11 +42,11 @@ CPU time of the API process (query encoding, fusion, LTR features and scoring, c
 
 ## Embedding backfill
 
-Document encoding (ONNX Runtime, 8 threads, max 128 tokens, length-sorted batches of 64), measured on 1024 products: **182 products/s** wall clock, 38.8 CPU-ms per product. Re-embedding 1M products: about **1.5 hours** wall clock on this machine, **10.8 CPU-hours**. This is the main cost of a model swap (see the zero-downtime swap plan, phase 5).
+Document encoding (ONNX Runtime, 8 threads, max 128 tokens, length-sorted batches of 64), measured on 1024 products: **218 products/s** wall clock, 31.1 CPU-ms per product. Re-embedding 1M products: about **1.3 hours** wall clock on this machine, **8.7 CPU-hours**. This is the main cost of a model swap (see the zero-downtime swap plan, phase 5).
 
 ## Caching
 
-Effect of a query-result cache: **not measured yet.** ESCI has one row per unique query and no traffic log, so query repetition cannot be measured from it. Redis is only added after measuring repetition on real or replayed traffic (CLAUDE.md section 4).
+Effect of a query-result cache: **not measured yet.** ESCI has one row per unique query and no traffic log, so query repetition cannot be measured from it. Redis is only added after measuring repetition on real or replayed traffic.
 
 ## Levers, in order of effect
 

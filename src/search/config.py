@@ -137,6 +137,22 @@ class RankConfig(BaseModel):
     lambdarank_truncation_level: int = 20
 
 
+class FeedbackConfig(BaseModel):
+    """Simulated clicks (phase 4). There are no real users: every click is simulated with a
+    position-based click model (PBM) and must be labelled as simulated wherever it is used."""
+
+    # Examination probability at rank r (1-based): (1 / r) ** eta (Joachims et al., WSDM 2017).
+    eta: float = 1.0
+    # P(click | examined, label). Graded by ESCI label; small non-zero noise for I.
+    attractiveness: dict[str, float] = Field(
+        default_factory=lambda: {"E": 0.9, "S": 0.5, "C": 0.15, "I": 0.05}
+    )
+    sessions_per_query: int = 10
+    shown: int = 10  # results per impression
+    seed: int = 42
+    data_dir: Path = ROOT / "data" / "feedback"
+
+
 class EvalConfig(BaseModel):
     # Official KDD Cup 2022 Task 1 gains (esci-data ranking/prepare_trec_eval_files.py,
     # trec_eval -m 'ndcg.1=0,2=0.01,3=0.1,4=1').
@@ -169,6 +185,7 @@ class Settings(BaseSettings):
     search: SearchConfig = SearchConfig()
     embed: EmbedConfig = EmbedConfig()
     rank: RankConfig = RankConfig()
+    feedback: FeedbackConfig = FeedbackConfig()
     eval: EvalConfig = EvalConfig()
 
     def conninfo(self) -> str:

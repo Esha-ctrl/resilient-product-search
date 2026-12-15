@@ -1,0 +1,108 @@
+{
+  "generated_at": "2026-12-15T09:54:41+00:00",
+  "simulated": true,
+  "ltr_model": "ltr-31b1e6de6efa",
+  "config": {
+    "eta": 1.0,
+    "attractiveness": {
+      "E": 0.9,
+      "S": 0.5,
+      "C": 0.15,
+      "I": 0.05
+    },
+    "sessions_per_query": 10,
+    "shown": 10,
+    "seed": 42
+  },
+  "n_queries": 3000,
+  "n_events": 299700,
+  "n_clicks": 61057,
+  "ideal_ndcg@10": 0.8734440695652919,
+  "served_ndcg@10": 0.7884806091070359,
+  "bias_test": [
+    {
+      "sessions": 10,
+      "ranking": "served",
+      "naive": {
+        "kendall_tau": 0.4680749835212852,
+        "ndcg@10": 0.8253794187331102,
+        "n_queries": 3000
+      },
+      "ipw": {
+        "kendall_tau": 0.41402480920086054,
+        "ndcg@10": 0.7941763527893204,
+        "n_queries": 3000
+      }
+    },
+    {
+      "sessions": 10,
+      "ranking": "shuffled",
+      "naive": {
+        "kendall_tau": 0.47502103593541223,
+        "ndcg@10": 0.8111981575919446,
+        "n_queries": 3000
+      },
+      "ipw": {
+        "kendall_tau": 0.4053142603635736,
+        "ndcg@10": 0.7957884894467933,
+        "n_queries": 3000
+      }
+    },
+    {
+      "sessions": 100,
+      "ranking": "served",
+      "naive": {
+        "kendall_tau": 0.5438736413452945,
+        "ndcg@10": 0.8352478153597391,
+        "n_queries": 3000
+      },
+      "ipw": {
+        "kendall_tau": 0.6388868173846481,
+        "ndcg@10": 0.8619932488780514,
+        "n_queries": 3000
+      }
+    },
+    {
+      "sessions": 100,
+      "ranking": "shuffled",
+      "naive": {
+        "kendall_tau": 0.6750455197481715,
+        "ndcg@10": 0.8684950063915039,
+        "n_queries": 3000
+      },
+      "ipw": {
+        "kendall_tau": 0.6309710625312014,
+        "ndcg@10": 0.8590419514381529,
+        "n_queries": 3000
+      }
+    },
+    {
+      "sessions": 1000,
+      "ranking": "served",
+      "naive": {
+        "kendall_tau": 0.5562252660491086,
+        "ndcg@10": 0.8358837095653618,
+        "n_queries": 3000
+      },
+      "ipw": {
+        "kendall_tau": 0.6797141847136478,
+        "ndcg@10": 0.8734440141635619,
+        "n_queries": 3000
+      }
+    },
+    {
+      "sessions": 1000,
+      "ranking": "shuffled",
+      "naive": {
+        "kendall_tau": 0.6827130442585647,
+        "ndcg@10": 0.8734440695652919,
+        "n_queries": 3000
+      },
+      "ipw": {
+        "kendall_tau": 0.679056247550458,
+        "ndcg@10": 0.873444058975297,
+        "n_queries": 3000
+      }
+    }
+  ]
+}

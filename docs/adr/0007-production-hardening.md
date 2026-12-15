@@ -4,7 +4,7 @@
 - Phase: 5
 
 Measured results live in generated files; this ADR links to them and does not repeat numbers:
-`reports/phase5_swap/`, `reports/phase5_observability/`, `reports/phase5_load/`.
+`reports/phase5_swap/`, `reports/phase5_observability/`, `reports/phase5_load/`, `reports/phase5_chaos/`.
 
 ## Context
 
@@ -105,6 +105,16 @@ golden-set queries; `jobs/load_test.py` steps the number of concurrent users and
 client view (throughput, p50/p95/p99, failures) with the server view read from the API's own
 `/metrics` before and after each step (p95 per stage, fallbacks). The per-stage numbers show
 which stage saturates first; findings and options are in runbook case 22.
+
+### Chaos testing
+
+`jobs/chaos_test.py` breaks one dependency at a time under continuous traffic: stops the
+Postgres container, holds an exclusive lock on the active embedding table (the vector index
+becomes unreachable), terminates the API's database sessions every second, and stops the
+monitoring services. Faults are injected without changing data and are always undone. Every
+response is classified (ok, degraded, the documented 503, or error) and the run fails on any
+error. It uses plain HTTP clients rather than Locust so that each response body can be
+classified. Findings: runbook cases 22-23.
 
 ## Consequences
 

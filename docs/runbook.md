@@ -198,8 +198,18 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
   shedding: skipping LTR is what kept errors at zero. For overload it is a blunt tool: a
   quality drop for every request instead of a slower answer for some.
 - **Options, by cost:** fewer LTR candidates or a cheaper feature query (less database work
-  per request); a connection pool (each request opens its own connections today); admission
+  per request); a connection pool (each request currently opens its own connections); admission
   control (reject or queue beyond the measured saturation point, with a 503 and Retry-After);
   more API and database capacity. Each needs a before/after run of `jobs/load_test.py`.
 - **Watch:** the dashboard's fallback-rate and circuit-breaker panels; a breaker that opens
   with no error in the logs points to load, not to a broken stage.
+
+## 23. While Postgres is down, every request waits for the connect timeout
+- **Symptom:** in the chaos test (`reports/phase5_chaos/`) requests during the Postgres
+  outage were answered from the last-good cache with no errors, but p95 latency rose to about
+  the connect timeout (`resilience.connect_timeout_s`, 2 s) and throughput fell.
+- **Root cause:** there is no circuit breaker in front of Postgres itself: each request tries
+  to connect, waits for the timeout, then falls back to the cache.
+- **Options:** a Postgres breaker that serves the cache immediately while open (one trial
+  connection per cool-down), or a lower connect timeout. Either needs a before/after chaos
+  run; neither is implemented.

@@ -102,3 +102,20 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
   `SELECT * FROM embedding_versions` and `build_meta['active_embedding_version']`; an LTR model
   trained on another embedding version is refused at load (`ltr_model_unavailable` in the log).
 - **Regression tests:** `tests/test_pipeline.py` (one test per row).
+
+## 13. Full evaluation takes many hours with no sign of progress
+- **Symptom:** `jobs/evaluate.py` ran 17 hours (2026-12-14 16:00 to 12-15 09:03) without output.
+- **Root cause:** (1) the laptop slept overnight, pausing the job; (2) each query runs exact
+  vector search over the catalog, LTR features for 100 candidates and the cross-encoder on up to
+  100 products in two modes, about 2 CPU-hours awake for 2,000 queries; (3) no progress log.
+- **Fix:** the eval loop logs progress, rate and time left every 100 query-modes. Run long jobs
+  with the machine kept awake, and time a small sample before the full run.
+
+## 14. Latency job crashed after measuring, and the shell reported success
+- **Symptom:** `jobs/latency_curve.py` finished the curve, then raised
+  `TypeError: search() takes 4 positional arguments ...` in the HNSW-recall step; no report was
+  written, and the background command exited 0 because of a trailing `; tail`.
+- **Root cause:** `vector.search` takes `ef_search` keyword-only; the job passed it
+  positionally. All results were only written at the very end.
+- **Fix:** keyword argument; the job writes `curve_partial.json` before the recall step; run
+  with `python -u` and check the job's own exit code (`echo exit=$?`).

@@ -60,8 +60,9 @@ def render(report: dict) -> str:
         "- NDCG@10 uses ESCI labels only; unjudged results count as irrelevant "
         "(see the unjudged column).",
         "",
-        "| k (CE depth) | NDCG@10 | MRR@10 | unjudged@10 | p50 ms | p95 ms | p99 ms | CE p95 ms |",
-        "|---|---|---|---|---|---|---|---|",
+        "| k (CE depth) | NDCG@10 | MRR@10 | unjudged@10 | p50 ms | p95 ms | p99 ms "
+        "| CE p95 ms | API CPU ms/query |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for row in report["curve"]:
         lines.append(
@@ -93,7 +94,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", default="phase3_latency")
     ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--render-only", action="store_true", help="rebuild report.md from curve.json")
     args = ap.parse_args()
+    if args.render_only:
+        out = get_settings().eval.reports_dir / args.name
+        rep = json.loads((out / "curve.json").read_text(encoding="utf-8"))
+        (out / "report.md").write_text(render(rep), encoding="utf-8")
+        print(f"re-rendered {out / 'report.md'}")
+        raise SystemExit(0)
 
     s = get_settings()
     s.embed.ce_timeout_ms = 60_000  # measure the full cost; the served budget is separate
@@ -159,16 +167,23 @@ if __name__ == "__main__":
             )
             print(json.dumps(curve[-1]))
 
+        out = s.eval.reports_dir / args.name
+        out.mkdir(parents=True, exist_ok=True)
+        # Raw curve first, so a failure in the recall step below cannot lose it.
+        (out / "curve_partial.json").write_text(json.dumps(curve, indent=2) + "\n", "utf-8")
+
         # HNSW recall against exact search.
         table, vk = comps.emb["table"], s.embed.vector_k
         recalls, t_exact, t_hnsw = [], [], []
         for q in queries:
             qvec = comps.bi_encoder.encode([q.query])[0]
             t = time.perf_counter()
-            exact = vector.search(conn, table, qvec, vk, s.embed.hnsw_ef_search, exact=True)
+            exact = vector.search(
+                conn, table, qvec, vk, ef_search=s.embed.hnsw_ef_search, exact=True
+            )
             t_exact.append((time.perf_counter() - t) * 1000)
             t = time.perf_counter()
-            ann = vector.search(conn, table, qvec, vk, s.embed.hnsw_ef_search)
+            ann = vector.search(conn, table, qvec, vk, ef_search=s.embed.hnsw_ef_search)
             t_hnsw.append((time.perf_counter() - t) * 1000)
             truth = {h.product_id for h in exact}
             recalls.append(len(truth & {h.product_id for h in ann}) / max(len(truth), 1))
@@ -196,8 +211,7 @@ if __name__ == "__main__":
             "hnsw_p95_ms": m.percentile(t_hnsw, 95),
         },
     }
-    out = s.eval.reports_dir / args.name
-    out.mkdir(parents=True, exist_ok=True)
+    (out / "curve_partial.json").unlink()
     (out / "curve.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (out / "report.md").write_text(render(report), encoding="utf-8")
     print(f"-> {out}")

@@ -7,6 +7,7 @@ Reports are generated files: never edit them by hand.
 """
 
 import json
+import logging
 import os
 import platform
 import subprocess
@@ -25,6 +26,8 @@ from search.pipeline import Components, ce_rerank
 from search.query.parse import ParsedQuery
 from search.rank.ltr import LtrModel
 from search.retrieve import bm25, fusion, vector
+
+log = logging.getLogger(__name__)
 
 MODES = ("rerank", "full")
 CE_DEPTHS = (20, 50, 100)
@@ -264,8 +267,19 @@ def evaluate(
     settings = ctx.settings
     chosen = [s for s in SYSTEMS if available(ctx, s) and (only is None or s.name in only)]
     rows_by: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    t_start, n_total, done = time.perf_counter(), len(MODES) * len(queries), 0
     for mode in MODES:
         for q in queries:
+            done += 1
+            if done % 100 == 0:
+                rate = done / (time.perf_counter() - t_start)
+                log.info(
+                    "eval %d/%d query-modes, %.1f/s, ~%.0f min left",
+                    done,
+                    n_total,
+                    rate,
+                    (n_total - done) / rate / 60,
+                )
             run = QueryRun(ctx, q, mode)
             seg = segments(run.p)
             corrections = run.p.corrections

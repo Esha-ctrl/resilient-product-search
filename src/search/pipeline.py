@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import psycopg
 
+from search.bundle import Bundle
 from search.config import Settings
 from search.embed.onnx_models import BiEncoder, CrossEncoder, ce_text
 from search.query.parse import ParsedQuery, QueryParser
@@ -45,7 +46,8 @@ class Components:
     bi_encoder: BiEncoder | None = None
     cross_encoder: CrossEncoder | None = None
     ltr: LtrModel | None = None
-    emb: dict | None = None  # active embedding version: {"version", "table"}
+    emb: dict | None = None  # embedding version: {"version", "table", "index_build_id"}
+    bundle: Bundle | None = None  # the versions these components were loaded for
     breakers: dict[str, CircuitBreaker] = field(default_factory=dict)
 
     def breaker(self, stage: str) -> CircuitBreaker:
@@ -256,12 +258,15 @@ def run(
     return Result(ordered[:k], bm25_scores, cosine, ranker, fallbacks, timings)
 
 
-def load_ltr(settings: Settings, emb: dict | None) -> tuple[LtrModel | None, str | None]:
-    """Load the active LTR model; refuse one trained on a different embedding version."""
+def load_ltr(
+    settings: Settings, emb: dict | None, version: str | None = None
+) -> tuple[LtrModel | None, str | None]:
+    """Load an LTR model (default: the ACTIVE one); refuse one trained on a different
+    embedding version."""
     from search.rank.ltr import load_model
 
     try:
-        model = load_model(settings.rank.model_dir)
+        model = load_model(settings.rank.model_dir, version)
         if model.embedding_version and emb and model.embedding_version != emb["version"]:
             raise ValueError(
                 f"LTR model {model.version} was trained on embeddings "
@@ -274,29 +279,45 @@ def load_ltr(settings: Settings, emb: dict | None) -> tuple[LtrModel | None, str
 
 
 def load_components(
-    conn: psycopg.Connection, settings: Settings, *, with_cross_encoder: bool = True
+    conn: psycopg.Connection,
+    settings: Settings,
+    *,
+    with_cross_encoder: bool = True,
+    bundle: Bundle | None = None,
 ) -> tuple[Components, list[str]]:
-    """Load everything the pipeline needs. Missing parts are reported, never fatal."""
-    from search.index.vectors import active_version
+    """Load everything the pipeline needs for one serving bundle (default: the live one).
+    Missing parts are reported, never fatal."""
+    from search import bundle as bundles
 
     s, e = settings, settings.embed
     problems: list[str] = []
     parser = QueryParser.from_db(
         conn, spelling=s.search.spelling_enabled, min_token_len=s.search.spelling_min_token_len
     )
-    comps = Components(settings=s, parser=parser)
+    b = bundle or bundles.current(conn, s)
+    comps = Components(settings=s, parser=parser, bundle=b)
     try:
-        comps.emb = active_version(conn)
-        comps.bi_encoder = BiEncoder(
-            e.onnx_dir / e.bi_encoder.name, e.query_max_tokens, e.onnx_threads
-        )
+        if b.embedding_version is not None:
+            row = conn.execute(
+                "SELECT table_name, index_build_id FROM embedding_versions WHERE version = %s",
+                [b.embedding_version],
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"embedding version {b.embedding_version} is not registered")
+            comps.emb = {
+                "version": b.embedding_version,
+                "table": row[0],
+                "index_build_id": row[1],
+            }
+            comps.bi_encoder = BiEncoder(e.onnx_dir / b.encoder, e.query_max_tokens, e.onnx_threads)
     except Exception:
         log.exception("query encoder or embeddings unavailable")
+        comps.emb, comps.bi_encoder = None, None
         problems.append("vector_unavailable")
     if comps.emb is None:
         problems.append("vector_unavailable")
     if s.rank.enabled:
-        comps.ltr, problem = load_ltr(s, comps.emb)
+        comps.ltr, problem = load_ltr(s, comps.emb, b.ltr_model)
         if problem:
             problems.append(problem)
     if with_cross_encoder:

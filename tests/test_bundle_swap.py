@@ -1,0 +1,130 @@
+"""Zero-downtime serving-bundle switch in the API (phase 5). No database or models: the
+loader and the pipeline are stubbed so the test isolates the swap mechanism itself."""
+
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from search.bundle import Bundle
+from search.config import get_settings
+from search.pipeline import Components, Result
+from search.query.parse import QueryParser
+from search.serve import app as app_module
+
+A = Bundle("emb-a", "ltr-a", "enc-a")
+B = Bundle("emb-b", "ltr-b", "enc-b")
+BROKEN = Bundle("emb-c", "ltr-c", "enc-c")
+
+
+class FakeConn:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, *args, **kwargs):
+        return self
+
+    def fetchone(self):
+        return ({"build_id": "bm25-build"},)
+
+    def fetchall(self):
+        return []
+
+
+class FakeLTR:
+    def __init__(self, version: str) -> None:
+        self.version = version
+
+
+def fake_load_components(conn, settings, *, with_cross_encoder=True, bundle=None):
+    bundle = bundle or app_module.bundles.current(conn, settings)  # as the real loader
+    comps = Components(
+        settings=settings,
+        parser=QueryParser({}, set(), spelling=False),
+        bi_encoder=object(),
+        ltr=FakeLTR(bundle.ltr_model),
+        emb={"version": bundle.embedding_version, "table": "t", "index_build_id": "hnsw"},
+        bundle=bundle,
+    )
+    problems = ["vector_unavailable"] if bundle == BROKEN else []
+    return comps, problems
+
+
+def fake_pipeline(conn, vec_conn, comps, q, p, k, **kw):
+    time.sleep(0.002)  # a request spans some time, so switches happen mid-request
+    pid = f"result-of-{comps.ltr.version}"
+    return Result([(pid, 1.0)], {pid: 1.0}, {}, "ltr", [], {})
+
+
+@pytest.fixture
+def swap_client(monkeypatch):
+    pointer = {"bundle": A}
+    monkeypatch.setattr(app_module, "connect", lambda *a, **kw: FakeConn())
+    monkeypatch.setattr(app_module, "load_components", fake_load_components)
+    monkeypatch.setattr(app_module, "run_pipeline", fake_pipeline)
+    monkeypatch.setattr(app_module.bundles, "current", lambda conn, s: pointer["bundle"])
+    monkeypatch.setattr(get_settings().serve, "bundle_poll_s", 0.02)
+    with TestClient(app_module.app) as client:
+        yield client, pointer
+
+
+def test_switch_under_load_has_zero_errors_and_never_mixes_versions(swap_client):
+    client, pointer = swap_client
+    stop = threading.Event()
+    seen: list[tuple] = []
+    errors: list[str] = []
+
+    def hammer():
+        while not stop.is_set():
+            try:
+                r = client.get("/search", params={"q": "red shoe"})
+                body = r.json()
+                seen.append(
+                    (
+                        r.status_code,
+                        body["model_version"],
+                        body["embedding_version"],
+                        body["results"][0]["product_id"],
+                    )
+                )
+            except Exception as e:  # any exception is a failed request
+                errors.append(repr(e))
+
+    threads = [threading.Thread(target=hammer) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for target in (B, A, B):  # switch, roll back, switch again
+        time.sleep(0.3)
+        pointer["bundle"] = target
+    time.sleep(0.3)
+    stop.set()
+    for t in threads:
+        t.join()
+
+    assert errors == []
+    assert len(seen) > 100
+    assert {s[0] for s in seen} == {200}
+    consistent = {
+        ("ltr-a", "emb-a", "result-of-ltr-a"),
+        ("ltr-b", "emb-b", "result-of-ltr-b"),
+    }
+    assert {s[1:] for s in seen} == consistent  # both served, never a mixed response
+    assert client.app.state.search.live.comps.bundle == B
+
+
+def test_bundle_that_loads_badly_is_not_switched_to(swap_client):
+    client, pointer = swap_client
+    state = client.app.state.search
+    assert state.live.comps.bundle == A
+    pointer["bundle"] = BROKEN
+    assert state.poll_bundle() is False
+    assert state.live.comps.bundle == A
+    assert "loaded with problems" in state.last_reload_error
+    assert client.get("/search", params={"q": "x"}).json()["model_version"] == "ltr-a"
+    pointer["bundle"] = B
+    assert state.poll_bundle() is True
+    assert state.last_reload_error is None

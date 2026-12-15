@@ -9,9 +9,11 @@ clear 503.
 """
 
 import logging
+import threading
 import time
 import uuid
 from contextlib import ExitStack, asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated
 
 import psycopg
@@ -19,6 +21,8 @@ from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from search import bundle as bundles
+from search.bundle import Bundle
 from search.config import Settings, get_settings
 from search.db import connect
 from search.pipeline import Components, load_components
@@ -65,15 +69,14 @@ class SearchResponse(BaseModel):
     timings_ms: dict[str, float]
 
 
-class AppState:
-    def __init__(self, settings: Settings) -> None:
-        self.settings = settings
-        self.comps = Components(settings=settings, parser=QueryParser({}, set(), spelling=False))
-        self.load_problems: list[str] = ["parser_resources_unavailable"]
-        self.index_build_id: str | None = None
-        self.cache = ResponseCache(settings.resilience.cache_entries)
-        self.request_log = RequestLog(settings.serve.request_log_path)
-        self.vector_index_build_id: str | None = None
+@dataclass(frozen=True)
+class Live:
+    """One consistent serving snapshot. A request reads `state.live` once and uses only it,
+    so a bundle switch never mixes versions inside one request."""
+
+    comps: Components
+    load_problems: list[str]
+    index_build_id: str | None
 
     def versions(self) -> dict:
         """Everything a result depends on besides the query and the search settings."""
@@ -81,9 +84,25 @@ class AppState:
         return {
             "index_build_id": self.index_build_id,
             "embedding_version": c.emb["version"] if c.emb else None,
-            "vector_index_build_id": self.vector_index_build_id,
+            "vector_index_build_id": c.emb.get("index_build_id") if c.emb else None,
             "ltr_model": c.ltr.version if c.ltr else None,
         }
+
+
+class AppState:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.live = Live(
+            Components(settings=settings, parser=QueryParser({}, set(), spelling=False)),
+            ["parser_resources_unavailable"],
+            None,
+        )
+        self.cache = ResponseCache(settings.resilience.cache_entries)
+        self.request_log = RequestLog(settings.serve.request_log_path)
+        self.last_reload_error: str | None = None
+
+    def versions(self) -> dict:
+        return self.live.versions()
 
     def search_params(self) -> dict:
         s = self.settings
@@ -96,23 +115,53 @@ class AppState:
             "rerank_depth": s.rank.rerank_depth,
         }
 
+    def _load(self, conn: psycopg.Connection, bundle: Bundle | None) -> Live:
+        comps, problems = load_components(
+            conn,
+            self.settings,
+            with_cross_encoder=self.settings.embed.ce_depth > 0,
+            bundle=bundle,
+        )
+        row = conn.execute("SELECT value FROM build_meta WHERE key = 'index'").fetchone()
+        return Live(comps, problems, row[0]["build_id"] if row else None)
+
     def load(self) -> None:
-        """Load parser resources and models. Anything missing degrades, never crashes."""
+        """Load parser resources and the live bundle. Anything missing degrades, never crashes."""
         try:
             with connect(self.settings, autocommit=True) as conn:
-                self.comps, self.load_problems = load_components(
-                    conn, self.settings, with_cross_encoder=self.settings.embed.ce_depth > 0
-                )
-                row = conn.execute("SELECT value FROM build_meta WHERE key = 'index'").fetchone()
-                self.index_build_id = row[0]["build_id"] if row else None
-                if self.comps.emb:
-                    row = conn.execute(
-                        "SELECT index_build_id FROM embedding_versions WHERE version = %s",
-                        [self.comps.emb["version"]],
-                    ).fetchone()
-                    self.vector_index_build_id = row[0] if row else None
+                self.live = self._load(conn, None)
         except psycopg.Error:
             log.exception("could not load parser resources; spelling and brands disabled")
+
+    def poll_bundle(self) -> bool:
+        """Switch to the live bundle if the pointer changed. The new bundle is fully loaded
+        before the swap; one reference assignment makes it visible to new requests. A bundle
+        that loads worse than the current one is not switched to (degrade, don't fail).
+        Returns True if a switch happened."""
+        with connect(self.settings, autocommit=True) as conn:
+            target = bundles.current(conn, self.settings)
+            if target == self.live.comps.bundle:
+                return False
+            new = self._load(conn, target)
+        if not set(new.load_problems) <= set(self.live.load_problems):
+            self.last_reload_error = (
+                f"bundle {target} loaded with problems {new.load_problems}; "
+                f"keeping {self.live.comps.bundle}"
+            )
+            log.error(self.last_reload_error)
+            return False
+        old, self.live = self.live.comps.bundle, new
+        self.last_reload_error = None
+        log.info("serving bundle switched: %s -> %s", old, target)
+        return True
+
+
+def _poll_loop(state: AppState, stop: threading.Event, every_s: float) -> None:
+    while not stop.wait(every_s):
+        try:
+            state.poll_bundle()
+        except Exception:
+            log.exception("bundle poll failed; serving continues on the current bundle")
 
 
 @asynccontextmanager
@@ -120,7 +169,18 @@ async def lifespan(app: FastAPI):
     state = AppState(get_settings())
     state.load()
     app.state.search = state
+    stop = threading.Event()
+    every_s = state.settings.serve.bundle_poll_s
+    poller = None
+    if every_s > 0:
+        poller = threading.Thread(
+            target=_poll_loop, args=(state, stop, every_s), name="bundle-poll", daemon=True
+        )
+        poller.start()
     yield
+    stop.set()
+    if poller is not None:
+        poller.join(timeout=5)
 
 
 app = FastAPI(title="Resilient Product Search", version="0.3.0", lifespan=lifespan)
@@ -145,7 +205,8 @@ def search(
     explain: bool = False,
 ):
     s = state.settings.search
-    comps = state.comps
+    live = state.live  # one snapshot for the whole request (bundle switches are atomic)
+    comps = live.comps
     k = min(k or s.default_k, s.max_k)
     request_id = uuid.uuid4().hex
     received_at = now_iso()
@@ -159,7 +220,7 @@ def search(
                 "query": q,
                 "params": params,
                 "status": status,
-                "versions": state.versions(),
+                "versions": live.versions(),
                 "search_params": state.search_params(),
                 "ranker": body.ranker,
                 "degraded": body.degraded,
@@ -172,7 +233,7 @@ def search(
             return body
         return JSONResponse(status_code=status, content=body.model_dump())
 
-    fallbacks = list(state.load_problems)
+    fallbacks = list(live.load_problems)
     t0 = time.perf_counter()
     p = comps.parser.parse(q)
     parse_ms = round((time.perf_counter() - t0) * 1000, 3)
@@ -193,7 +254,7 @@ def search(
         brand,
         color,
         explain,
-        state.index_build_id,
+        live.index_build_id,
         comps.emb["version"] if comps.emb else None,
         comps.ltr.version if comps.ltr else None,
     )
@@ -220,7 +281,7 @@ def search(
             ranker="none",
             degraded=True,
             fallbacks=sorted({*fallbacks, "postgres_unavailable"}),
-            index_build_id=state.index_build_id,
+            index_build_id=live.index_build_id,
             model_version=None,
             embedding_version=None,
             timings_ms=timings,
@@ -279,7 +340,7 @@ def search(
         ranker=result.ranker,
         degraded=bool(fallbacks),
         fallbacks=fallbacks,
-        index_build_id=state.index_build_id,
+        index_build_id=live.index_build_id,
         model_version=comps.ltr.version if comps.ltr and "ltr" in result.ranker else None,
         embedding_version=comps.emb["version"] if vector_used else None,
         timings_ms=timings,

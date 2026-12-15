@@ -92,6 +92,8 @@ class ServeConfig(BaseModel):
     # One JSON line per request, for debugging and exact replay (src/search/serve/request_log.py).
     # None disables the log.
     request_log_path: Path | None = ROOT / "data" / "logs" / "requests.jsonl"
+    # How often the API checks the serving-bundle pointer (src/search/bundle.py); 0 disables.
+    bundle_poll_s: float = 5.0
 
 
 class ModelSpec(BaseModel):

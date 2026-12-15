@@ -114,7 +114,7 @@ class BrokenEncoder:
 @pytest.mark.integration
 def test_live_ltr_is_used_when_model_is_active(live_client):
     body = live_client.get("/search", params={"q": "usb c charger", "k": 5}).json()
-    if live_client.app.state.search.comps.ltr is None:
+    if live_client.app.state.search.live.comps.ltr is None:
         pytest.skip("no active LTR model")
     assert body["ranker"].startswith("ltr")
     assert body["model_version"].startswith("ltr-")
@@ -123,7 +123,7 @@ def test_live_ltr_is_used_when_model_is_active(live_client):
 
 @pytest.mark.integration
 def test_live_hybrid_uses_vectors_when_active(live_client):
-    if live_client.app.state.search.comps.emb is None:
+    if live_client.app.state.search.live.comps.emb is None:
         pytest.skip("no active embedding version")
     body = live_client.get("/search", params={"q": "usb c charger", "k": 10}).json()
     assert body["degraded"] is False
@@ -134,7 +134,7 @@ def test_live_hybrid_uses_vectors_when_active(live_client):
 
 @pytest.mark.integration
 def test_live_reranker_failure_falls_back_to_fused_order(live_client):
-    comps = live_client.app.state.search.comps
+    comps = live_client.app.state.search.live.comps
     original = comps.ltr
     comps.ltr = BrokenModel()
     try:
@@ -151,7 +151,7 @@ def test_live_reranker_failure_falls_back_to_fused_order(live_client):
 
 @pytest.mark.integration
 def test_live_vector_failure_falls_back_to_bm25(live_client):
-    comps = live_client.app.state.search.comps
+    comps = live_client.app.state.search.live.comps
     if comps.emb is None:
         pytest.skip("no active embedding version")
     original = comps.bi_encoder
@@ -248,3 +248,42 @@ def test_live_replay_reproduces_logged_results(live_client, request_log_in_tmp):
 
     outcomes = replay(records, send, state.versions(), state.search_params())
     assert [o["outcome"] for o in outcomes] == ["match"] * len(queries)
+
+
+@pytest.mark.integration
+def test_live_bundle_validation_activate_and_rollback(tmp_path):
+    """Serving-bundle pointer (phase 5) against the real registry. Runs in one transaction
+    that is always rolled back, with LTR files copied to a temporary directory."""
+    import json
+    import shutil
+
+    from search import bundle as bundles
+    from search.config import get_settings
+    from search.db import connect
+
+    s = get_settings().model_copy(deep=True)
+    real_models = s.rank.model_dir
+    with connect(s) as conn:
+        try:
+            cur = bundles.current(conn, s)
+            s.rank.model_dir = tmp_path
+            shutil.copytree(real_models / cur.ltr_model, tmp_path / cur.ltr_model)
+            bundles.validate(conn, s, cur)  # the live bundle is consistent
+
+            with pytest.raises(ValueError, match="not ready"):
+                bundles.validate(conn, s, bundles.Bundle("no-such", None, cur.encoder))
+            other = tmp_path / "ltr-other"
+            shutil.copytree(tmp_path / cur.ltr_model, other)
+            meta = json.loads((other / "metadata.json").read_text(encoding="utf-8"))
+            meta["embedding_version"] = "some-other-version"
+            (other / "metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+            mixed = bundles.Bundle(cur.embedding_version, "ltr-other", cur.encoder)
+            with pytest.raises(ValueError, match="trained on embeddings"):
+                bundles.activate(conn, s, mixed)  # rejected before anything is written
+
+            bundles.activate(conn, s, cur)
+            assert bundles.current(conn, s) == cur
+            assert bundles.rollback(conn, s) == cur  # previous of a same-bundle switch
+            assert (tmp_path / "ACTIVE").read_text(encoding="utf-8").strip() == cur.ltr_model
+        finally:
+            conn.rollback()

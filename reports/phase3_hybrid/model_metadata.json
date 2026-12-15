@@ -1,0 +1,165 @@
+{
+  "version": "ltr-31b1e6de6efa",
+  "trained_at": "2026-12-14T14:59:49+00:00",
+  "feature_names": [
+    "bm25_all",
+    "bm25_title",
+    "bm25_brand",
+    "bm25_bullet_point",
+    "bm25_description",
+    "query_len",
+    "title_len",
+    "bullet_len_log",
+    "description_len_log",
+    "title_overlap",
+    "any_field_overlap",
+    "title_bigram_overlap",
+    "query_has_brand",
+    "brand_match",
+    "query_has_colour",
+    "colour_match",
+    "query_has_number",
+    "number_match",
+    "size_match",
+    "has_brand",
+    "has_bullets",
+    "has_description",
+    "content_quality",
+    "cosine"
+  ],
+  "embedding_version": "minilm-l6-1110a243-t1",
+  "params": {
+    "objective": "lambdarank",
+    "metric": "ndcg",
+    "eval_at": [
+      10
+    ],
+    "label_gain": [
+      0.0,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "lambdarank_truncation_level": 20,
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_data_in_leaf": 50,
+    "seed": 42,
+    "deterministic": true,
+    "force_col_wise": true,
+    "num_threads": 4,
+    "verbosity": -1
+  },
+  "best_iteration": 84,
+  "valid_ndcg@10": 0.7382,
+  "n_train_queries": 2500,
+  "n_train_pairs": 50182,
+  "n_valid_queries": 500,
+  "n_valid_pairs": 10070,
+  "label_distribution_train": {
+    "I": 8517,
+    "C": 2555,
+    "S": 17556,
+    "E": 21554
+  },
+  "feature_seconds": 133.1,
+  "train_seconds": 1.0,
+  "feature_importance": {
+    "bm25_all": {
+      "gain": 1171.75,
+      "splits": 175
+    },
+    "bm25_title": {
+      "gain": 1646.5952,
+      "splits": 193
+    },
+    "bm25_brand": {
+      "gain": 847.1258,
+      "splits": 102
+    },
+    "bm25_bullet_point": {
+      "gain": 1122.4307,
+      "splits": 176
+    },
+    "bm25_description": {
+      "gain": 770.1924,
+      "splits": 124
+    },
+    "query_len": {
+      "gain": 150.7487,
+      "splits": 32
+    },
+    "title_len": {
+      "gain": 2306.6643,
+      "splits": 224
+    },
+    "bullet_len_log": {
+      "gain": 2025.4584,
+      "splits": 275
+    },
+    "description_len_log": {
+      "gain": 788.8072,
+      "splits": 135
+    },
+    "title_overlap": {
+      "gain": 1241.8684,
+      "splits": 92
+    },
+    "any_field_overlap": {
+      "gain": 8061.0147,
+      "splits": 111
+    },
+    "title_bigram_overlap": {
+      "gain": 727.6771,
+      "splits": 92
+    },
+    "query_has_brand": {
+      "gain": 153.7688,
+      "splits": 21
+    },
+    "brand_match": {
+      "gain": 16.3325,
+      "splits": 4
+    },
+    "query_has_colour": {
+      "gain": 95.7352,
+      "splits": 13
+    },
+    "colour_match": {
+      "gain": 167.6503,
+      "splits": 27
+    },
+    "query_has_number": {
+      "gain": 337.8818,
+      "splits": 40
+    },
+    "number_match": {
+      "gain": 958.7281,
+      "splits": 81
+    },
+    "size_match": {
+      "gain": 423.3384,
+      "splits": 57
+    },
+    "has_brand": {
+      "gain": 67.146,
+      "splits": 11
+    },
+    "has_bullets": {
+      "gain": 0.0,
+      "splits": 0
+    },
+    "has_description": {
+      "gain": 0.0,
+      "splits": 0
+    },
+    "content_quality": {
+      "gain": 763.8569,
+      "splits": 112
+    },
+    "cosine": {
+      "gain": 8236.0042,
+      "splits": 423
+    }
+  }
+}

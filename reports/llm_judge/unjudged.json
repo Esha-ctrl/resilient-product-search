@@ -1,0 +1,13 @@
+{
+  "eval_report": "phase3_hybrid",
+  "system": "hybrid_ltr",
+  "n_sampled": 100,
+  "n_no_answer": 0,
+  "label_share": {
+    "E": 0.19,
+    "S": 0.34,
+    "C": 0.08,
+    "I": 0.39
+  },
+  "relevant_ES_share": 0.53
+}

@@ -10,6 +10,7 @@ clear 503.
 
 import logging
 import time
+import uuid
 from contextlib import ExitStack, asynccontextmanager
 from typing import Annotated
 
@@ -25,6 +26,7 @@ from search.pipeline import run as run_pipeline
 from search.query.parse import QueryParser
 from search.resilience import ResponseCache
 from search.retrieve import bm25
+from search.serve.request_log import RequestLog, now_iso
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +52,7 @@ class ResultOut(BaseModel):
 
 
 class SearchResponse(BaseModel):
+    request_id: str  # key into the request log (data/logs/requests.jsonl)
     query: str
     parsed: ParsedOut
     results: list[ResultOut]
@@ -69,6 +72,29 @@ class AppState:
         self.load_problems: list[str] = ["parser_resources_unavailable"]
         self.index_build_id: str | None = None
         self.cache = ResponseCache(settings.resilience.cache_entries)
+        self.request_log = RequestLog(settings.serve.request_log_path)
+        self.vector_index_build_id: str | None = None
+
+    def versions(self) -> dict:
+        """Everything a result depends on besides the query and the search settings."""
+        c = self.comps
+        return {
+            "index_build_id": self.index_build_id,
+            "embedding_version": c.emb["version"] if c.emb else None,
+            "vector_index_build_id": self.vector_index_build_id,
+            "ltr_model": c.ltr.version if c.ltr else None,
+        }
+
+    def search_params(self) -> dict:
+        s = self.settings
+        return {
+            "search": s.search.model_dump(),
+            "hnsw_ef_search": s.embed.hnsw_ef_search,
+            "vector_k": s.embed.vector_k,
+            "rrf_k": s.embed.rrf_k,
+            "ce_depth": s.embed.ce_depth,
+            "rerank_depth": s.rank.rerank_depth,
+        }
 
     def load(self) -> None:
         """Load parser resources and models. Anything missing degrades, never crashes."""
@@ -79,6 +105,12 @@ class AppState:
                 )
                 row = conn.execute("SELECT value FROM build_meta WHERE key = 'index'").fetchone()
                 self.index_build_id = row[0]["build_id"] if row else None
+                if self.comps.emb:
+                    row = conn.execute(
+                        "SELECT index_build_id FROM embedding_versions WHERE version = %s",
+                        [self.comps.emb["version"]],
+                    ).fetchone()
+                    self.vector_index_build_id = row[0] if row else None
         except psycopg.Error:
             log.exception("could not load parser resources; spelling and brands disabled")
 
@@ -115,6 +147,31 @@ def search(
     s = state.settings.search
     comps = state.comps
     k = min(k or s.default_k, s.max_k)
+    request_id = uuid.uuid4().hex
+    received_at = now_iso()
+    params = {"q": q, "k": k, "brand": brand, "color": color, "explain": explain}
+
+    def logged(status: int, body: "SearchResponse"):
+        state.request_log.write(
+            {
+                "request_id": request_id,
+                "ts": received_at,
+                "query": q,
+                "params": params,
+                "status": status,
+                "versions": state.versions(),
+                "search_params": state.search_params(),
+                "ranker": body.ranker,
+                "degraded": body.degraded,
+                "fallbacks": body.fallbacks,
+                "timings_ms": body.timings_ms,
+                "results": [[r.product_id, r.score] for r in body.results],
+            }
+        )
+        if status == 200:
+            return body
+        return JSONResponse(status_code=status, content=body.model_dump())
+
     fallbacks = list(state.load_problems)
     t0 = time.perf_counter()
     p = comps.parser.parse(q)
@@ -147,6 +204,7 @@ def search(
             return None
         return cached.model_copy(
             update={
+                "request_id": request_id,
                 "degraded": True,
                 "fallbacks": sorted({*fallbacks, "postgres_unavailable", "served_from_cache"}),
                 "timings_ms": timings,
@@ -155,6 +213,7 @@ def search(
 
     def degraded_503(timings: dict[str, float]) -> JSONResponse:
         body = SearchResponse(
+            request_id=request_id,
             query=q,
             parsed=parsed,
             results=[],
@@ -166,7 +225,7 @@ def search(
             embedding_version=None,
             timings_ms=timings,
         )
-        return JSONResponse(status_code=503, content=body.model_dump())
+        return logged(503, body)
 
     try:
         with ExitStack() as stack:
@@ -189,7 +248,7 @@ def search(
         log.exception("search backend failed")
         timings = {"parse": parse_ms, "total": round((time.perf_counter() - t0) * 1000, 3)}
         cached = from_cache(timings)
-        return cached if cached is not None else degraded_503(timings)
+        return logged(200, cached) if cached is not None else degraded_503(timings)
 
     fallbacks = sorted({*fallbacks, *result.fallbacks})
     cols = ("product_id", "title", "brand", "color", "bullet_point", "description")
@@ -213,6 +272,7 @@ def search(
     timings["total"] = round((time.perf_counter() - t0) * 1000, 3)
     vector_used = comps.emb is not None and not any(f.startswith("vector_") for f in fallbacks)
     response = SearchResponse(
+        request_id=request_id,
         query=q,
         parsed=parsed,
         results=results,
@@ -226,4 +286,4 @@ def search(
     )
     if not result.fallbacks:  # only healthy pipeline results become the "last good" answer
         state.cache.put(cache_key, response)
-    return response
+    return logged(200, response)

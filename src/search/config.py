@@ -88,6 +88,12 @@ class ResilienceConfig(BaseModel):
     connect_timeout_s: int = 2
 
 
+class ServeConfig(BaseModel):
+    # One JSON line per request, for debugging and exact replay (src/search/serve/request_log.py).
+    # None disables the log.
+    request_log_path: Path | None = ROOT / "data" / "logs" / "requests.jsonl"
+
+
 class ModelSpec(BaseModel):
     repo: str
     revision: str  # Hugging Face commit hash: never a branch or tag
@@ -203,6 +209,7 @@ class Settings(BaseSettings):
     rank: RankConfig = RankConfig()
     feedback: FeedbackConfig = FeedbackConfig()
     resilience: ResilienceConfig = ResilienceConfig()
+    serve: ServeConfig = ServeConfig()
     eval: EvalConfig = EvalConfig()
 
     def conninfo(self) -> str:

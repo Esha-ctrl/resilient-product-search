@@ -218,3 +218,33 @@ def test_postgres_failure_serves_last_good_response(monkeypatch):
         uncached = c.get("/search", params={"q": "blue shoe"})
         assert uncached.status_code == 503
         assert "served_from_cache" not in uncached.json()["fallbacks"]
+
+
+@pytest.mark.integration
+def test_live_replay_reproduces_logged_results(live_client, request_log_in_tmp):
+    """Determinism (phase 5): logged requests replayed against the same index build return
+    identical IDs, order and scores."""
+    from search.serve.request_log import read, replay
+
+    queries = [
+        {"q": "usb c charger", "k": 50},
+        {"q": "wireles mouse", "k": 20, "explain": True},
+        {"q": "running shoes", "brand": "nike", "k": 10},
+        {"q": "red dress", "color": "red", "k": 10},
+        {"q": "aaa batteries 24 pack", "k": 20},
+        {"q": "iphone 12 case", "k": 20},
+    ]
+    for params in queries:
+        assert live_client.get("/search", params=params).status_code == 200
+    records = read(request_log_in_tmp)
+    assert len(records) == len(queries)
+    assert all(r["versions"]["index_build_id"] for r in records)
+    state = live_client.app.state.search
+
+    def send(params):
+        return live_client.get(
+            "/search", params={k: v for k, v in params.items() if v is not None}
+        ).json()
+
+    outcomes = replay(records, send, state.versions(), state.search_params())
+    assert [o["outcome"] for o in outcomes] == ["match"] * len(queries)

@@ -1,0 +1,115 @@
+{
+  "environment": {
+    "generated_at": "2026-12-15T08:39:51+00:00",
+    "git_commit": "3f7e4ba17f4f669089b130222a708eb431753c24",
+    "git_dirty": true,
+    "hardware": {
+      "platform": "Windows-11-10.0.26200-SP0",
+      "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+      "cpu_count": 8,
+      "note": "latency measured client-side, Postgres in local Docker; not production"
+    },
+    "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "ingest": {
+      "subset": {
+        "seed": 42,
+        "size": 150000,
+        "n_eval_queries": 2000,
+        "n_train_queries": 2500,
+        "n_valid_queries": 500,
+        "n_golden_queries": 200
+      },
+      "checksums": {
+        "shopping_queries_dataset_examples.parquet": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+        "shopping_queries_dataset_products.parquet": "25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265"
+      },
+      "n_products": 150000,
+      "dataset_commit": "7916cdf6ab75a462e77f20ab40428a10923998d5",
+      "n_eval_queries": 2000,
+      "n_train_queries": 2500,
+      "n_valid_queries": 500,
+      "n_golden_queries": 200,
+      "n_required_products": 95060
+    },
+    "index": {
+      "build_id": "81a8817fc63447fe81bc6344194d1663",
+      "built_at": "2026-12-14T13:00:09+00:00",
+      "n_brands": 4940,
+      "n_products": 150000,
+      "n_lexicon_terms": 40593
+    },
+    "ltr_model": "ltr-31b1e6de6efa",
+    "embedding_version": "minilm-l6-1110a243-t1",
+    "measured_at": "2026-12-15T08:39:51+00:00"
+  },
+  "hardware": {
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "cpu_count": 8,
+    "os": "Windows 11",
+    "onnxruntime": "1.32.0",
+    "note": "Postgres runs in Docker on the same machine"
+  },
+  "n_queries": 200,
+  "repeats": 2,
+  "ef_search": 100,
+  "bm25_depth": 100,
+  "vector_k": 100,
+  "curve": [
+    {
+      "k": 0,
+      "ndcg@10": 0.44981711170386995,
+      "mrr@10": 0.6066289682539683,
+      "unjudged@10": 0.5135000000000001,
+      "p50": 119.949,
+      "p95": 211.64,
+      "p99": 325.179,
+      "ce_p95": 0.0,
+      "n_timed": 400,
+      "api_cpu_ms_per_query": 372.03125
+    },
+    {
+      "k": 20,
+      "ndcg@10": 0.4699239092477342,
+      "mrr@10": 0.6341845238095238,
+      "unjudged@10": 0.4865,
+      "p50": 282.503,
+      "p95": 474.162,
+      "p99": 656.47,
+      "ce_p95": 290.176,
+      "n_timed": 400,
+      "api_cpu_ms_per_query": 1251.71875
+    },
+    {
+      "k": 50,
+      "ndcg@10": 0.48504540667791646,
+      "mrr@10": 0.6438154761904762,
+      "unjudged@10": 0.4635,
+      "p50": 468.319,
+      "p95": 644.401,
+      "p99": 760.597,
+      "ce_p95": 489.314,
+      "n_timed": 400,
+      "api_cpu_ms_per_query": 1974.4140625
+    },
+    {
+      "k": 100,
+      "ndcg@10": 0.4910975270164186,
+      "mrr@10": 0.6459484126984126,
+      "unjudged@10": 0.451,
+      "p50": 971.025,
+      "p95": 1541.219,
+      "p99": 1825.615,
+      "ce_p95": 1319.346,
+      "n_timed": 400,
+      "api_cpu_ms_per_query": 3997.421875
+    }
+  ],
+  "ann_recall": {
+    "k": 100,
+    "mean_recall": 0.9087000000000001,
+    "min_recall": 0.31,
+    "exact_p95_ms": 44.96510000899434,
+    "hnsw_p95_ms": 8.361700005480088
+  }
+}

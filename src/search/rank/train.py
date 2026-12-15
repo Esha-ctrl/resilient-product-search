@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -26,6 +27,10 @@ from search.rank.ltr import LABEL_GRADES, label_gain
 from search.retrieve import vector
 
 log = logging.getLogger(__name__)
+
+# (query text, candidate ids) -> {product_id: cosine}; lets callers supply cosines from
+# any embedding source (the database table by default, or an in-memory model in phase 4).
+CosineFn = Callable[[str, list[str]], dict[str, float]]
 
 
 @dataclass
@@ -60,17 +65,13 @@ def build_dataset(
     settings: Settings,
     parser: QueryParser,
     fold: str,
-    encoder: BiEncoder | None = None,
-    emb_table: str | None = None,
+    cosine_fn: CosineFn | None = None,
 ) -> Dataset:
     xs, ys, groups, qids = [], [], [], []
     for qid, (query, judged) in load_fold(conn, fold).items():
         cands = sorted(judged)
         p = parser.parse(query)
-        cos = None
-        if encoder is not None and emb_table is not None:
-            qvec = encoder.encode([query])[0]
-            cos = vector.cosine_for(conn, emb_table, qvec, cands)
+        cos = cosine_fn(query, cands) if cosine_fn is not None else None
         xs.append(compute_features(conn, p, cands, settings.search, cos))
         ys.append(np.array([LABEL_GRADES[judged[c]] for c in cands]))
         groups.append(len(cands))
@@ -102,19 +103,28 @@ def train(
     settings: Settings,
     encoder: BiEncoder | None = None,
     emb: dict | None = None,
+    cosine_fn: CosineFn | None = None,
+    embedding_version: str | None = None,
 ) -> dict:
     """Train on train-split queries. With an encoder + active embedding version, the model
-    also uses the `cosine` feature (ADR 0005); otherwise it uses the phase 2 features."""
+    also uses the `cosine` feature (ADR 0005); otherwise it uses the phase 2 features.
+    `cosine_fn` + `embedding_version` replace the database cosines with another source."""
     t0 = time.perf_counter()
     s = settings.search
     parser = QueryParser.from_db(
         conn, spelling=s.spelling_enabled, min_token_len=s.spelling_min_token_len
     )
-    table = emb["table"] if emb and encoder else None
-    names = list(FEATURE_NAMES) if table else [n for n in FEATURE_NAMES if n != "cosine"]
+    if cosine_fn is None and emb and encoder:
+        table = emb["table"]
+        embedding_version = emb["version"]
+
+        def cosine_fn(query: str, cands: list[str]) -> dict[str, float]:
+            return vector.cosine_for(conn, table, encoder.encode([query])[0], cands)
+
+    names = list(FEATURE_NAMES) if cosine_fn else [n for n in FEATURE_NAMES if n != "cosine"]
     cols = [FEATURE_NAMES.index(n) for n in names]
-    train_ds = build_dataset(conn, settings, parser, "train", encoder, table)
-    valid_ds = build_dataset(conn, settings, parser, "valid", encoder, table)
+    train_ds = build_dataset(conn, settings, parser, "train", cosine_fn)
+    valid_ds = build_dataset(conn, settings, parser, "valid", cosine_fn)
     train_ds.x, valid_ds.x = train_ds.x[:, cols], valid_ds.x[:, cols]
     t_features = time.perf_counter() - t0
     log.info(
@@ -166,7 +176,7 @@ def train(
         "version": version,
         "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "feature_names": names,
-        "embedding_version": emb["version"] if table else None,
+        "embedding_version": embedding_version if cosine_fn else None,
         "params": p,
         "best_iteration": booster.best_iteration,
         f"valid_{key}": round(evals["valid"][key][booster.best_iteration - 1], 4),

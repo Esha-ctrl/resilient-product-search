@@ -13,6 +13,7 @@ from search.train.bi_encoder import (  # noqa: E402
     info_nce,
     lr_lambda,
     merge_lora,
+    peak_rss_mb,
 )
 
 
@@ -59,3 +60,9 @@ def test_lr_schedule_warms_up_then_decays():
     assert vals[0] < vals[9] <= 1.0
     assert vals[10] == pytest.approx(1.0)
     assert vals[-1] < 0.01
+
+
+def test_peak_rss_is_measured():
+    # Regression (runbook 15): the Windows call returned None without explicit ctypes types.
+    mb = peak_rss_mb()
+    assert mb is not None and mb > 10

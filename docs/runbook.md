@@ -104,7 +104,7 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
 - **Regression tests:** `tests/test_pipeline.py` (one test per row).
 
 ## 13. Full evaluation takes many hours with no sign of progress
-- **Symptom:** `jobs/evaluate.py` ran 17 hours (2026-12-14 16:00 to 12-15 09:03) without output.
+- **Symptom:** `jobs/evaluate.py` ran 17 hours overnight without output.
 - **Root cause:** (1) the laptop slept overnight, pausing the job; (2) each query runs exact
   vector search over the catalog, LTR features for 100 candidates and the cross-encoder on up to
   100 products in two modes, about 2 CPU-hours awake for 2,000 queries; (3) no progress log.
@@ -119,3 +119,30 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
   positionally. All results were only written at the very end.
 - **Fix:** keyword argument; the job writes `curve_partial.json` before the recall step; run
   with `python -u` and check the job's own exit code (`echo exit=$?`).
+
+## 15. Training stats report no memory use on Windows
+- **Symptom:** `peak_rss_mb` in `train_stats.json` was `null` for every run.
+- **Root cause:** `K32GetProcessMemoryInfo` was called through `ctypes` without declared
+  argument and return types; on 64-bit Windows the process handle was truncated and the call
+  failed silently.
+- **Fix:** explicit `argtypes` and `GetCurrentProcess.restype = c_void_p`
+  (`src/search/train/bi_encoder.py`).
+- **Regression test:** `tests/test_lora.py::test_peak_rss_is_measured`.
+
+## 16. Bi-encoder fine-tuning on CPU is too slow
+- **Symptom:** a short test run trained at only a few pairs per second, which would make the
+  planned experiments take hours.
+- **Root cause:** attention cost grows with sequence length, and products were padded to 128
+  tokens; the default thread count did not use all cores.
+- **Fix:** products truncated to 64 tokens in training only (128 at evaluation and serving),
+  8 threads. A short benchmark (not kept as a report) showed roughly twice the throughput;
+  bf16 autocast was slower on this CPU and is not used. Measured throughput per run is in
+  `reports/phase4_finetune/`.
+
+## 17. Gate job exited 1 after writing its report
+- **Symptom:** `jobs/gate_finetuned.py` exited with code 1 after a 28-minute run.
+- **Root cause:** after writing `summary.json` and `report.md`, it printed the report to a
+  console using the Windows `cp1252` encoding, which cannot encode `Δ`
+  (`UnicodeEncodeError`). The written files were complete.
+- **Fix:** jobs write reports as UTF-8 files and print only the file path. Results are
+  checked from the files, and the job's own exit code is always inspected (case 14).

@@ -26,6 +26,9 @@ if __name__ == "__main__":
     ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--epochs", type=int, default=1)
     ap.add_argument("--no-ipw", action="store_true", help="clicks: unweighted")
+    ap.add_argument(
+        "--doc-max-tokens", type=int, default=64, help="training only; serving uses 128"
+    )
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
 
@@ -36,6 +39,7 @@ if __name__ == "__main__":
         max_pairs=args.max_pairs,
         batch_size=args.batch_size,
         epochs=args.epochs,
+        doc_max_tokens=args.doc_max_tokens,
         extra={"ipw": not args.no_ipw},
     )
     with connect_batch(s) as conn:
@@ -44,7 +48,8 @@ if __name__ == "__main__":
         examples = build_examples(conn, s, cfg.source, cfg.max_pairs, cfg.seed, ipw=not args.no_ipw)
     print(f"{len(examples)} examples ({cfg.source})", flush=True)
     model_dir = s.embed.hf_dir / s.embed.bi_encoder.repo.split("/")[1]
-    name = f"bi-{cfg.source}-{cfg.variant}-{cfg.max_pairs}"
+    ipw_tag = "-noipw" if cfg.source == "clicks" and args.no_ipw else ""
+    name = f"bi-{cfg.source}{ipw_tag}-{cfg.variant}-{cfg.max_pairs}"
 
     mlflow.set_tracking_uri(s.rank.mlflow_tracking_uri)
     mlflow.set_experiment("bi-encoder-finetune")

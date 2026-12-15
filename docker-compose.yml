@@ -1,4 +1,4 @@
-# All images pinned by version tag + digest (CLAUDE.md section 11, ADR 0001).
+# All images pinned by version tag + digest (docs/principles.md §5, ADR 0001).
 # All ports bound to 127.0.0.1 only.
 services:
   db:

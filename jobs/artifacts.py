@@ -1,6 +1,6 @@
 """Package / fetch the model and embedding artifacts that CI needs (ADR 0005).
 
-CI does not install torch and does not re-embed the catalog. It downloads our own ONNX exports
+CI does not install torch and does not re-embed the catalog. It downloads the project's ONNX exports
 and the exported embedding cache from a GitHub release of this (private) repository, and
 checks every file against the sha256 pinned in the committed `artifacts.lock.json`.
 

@@ -17,7 +17,7 @@ the baseline on the eval set (principle 2), or it is removed.
 - Fast to train (under 1 s on 50K pairs), cheap CPU inference, explainable through feature
   importance. It is the standard strong baseline for LTR on tabular features.
 - `label_gain = [0, 0.01, 0.1, 1.0]` for grades I=0, C=1, S=2, E=3, which are **the official
-  KDD Cup gains**. LambdaRank therefore optimises exactly the NDCG@10 we report, rather than
+  KDD Cup gains**. LambdaRank therefore optimises exactly the reported NDCG@10, rather than
   LightGBM's default exponential gains.
 - Deterministic: `deterministic = true`, fixed `seed`, `num_threads`, no bagging or feature
   subsampling. The model version is a content hash of the model text (`ltr-<sha256[:12]>`).
@@ -34,7 +34,7 @@ the baseline on the eval set (principle 2), or it is removed.
 ### Training data (option A)
 - 3,000 train-split queries, sampled with a seed: 2,500 for training and 500 for early stopping.
   **No test query is used for training, early stopping or tuning.**
-- Their judged products must be in the catalog so BM25 features come from the same index we
+- Their judged products must be in the catalog so BM25 features come from the same index that is
   serve from. So the default subset grows **100K → 150K** (95,060 labelled + 54,940 random
   fill). The alternative was computing features outside the catalog. That was rejected
   because the model would be trained on products the live system can never return.

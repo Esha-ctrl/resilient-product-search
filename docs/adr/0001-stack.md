@@ -6,7 +6,7 @@
 
 ## Context
 
-The project brief (`CLAUDE.md`, section 4) fixes a deliberately small stack: one
+The project uses a deliberately small stack ([principles](../principles.md)): one
 database (PostgreSQL via the ParadeDB image, with `pg_search` for BM25 and
 `pgvector` for vectors), Redis only as a cache, and no LLM in the request path.
 Some of its assumptions had not been checked. Phase 0 checks them against the
@@ -56,7 +56,7 @@ same either way. Moving to PG 19 later is a reviewed change to one line.
   does start as root. This is the standard behaviour of the official Postgres image.
 - Configuration uses the standard Postgres variables: `POSTGRES_PASSWORD`,
   `POSTGRES_USER`, `POSTGRES_DB`. The docs examples use weak passwords such as
-  `password`. We never do that: passwords are generated into the git-ignored `.env`
+  `password`. This project never does that: passwords are generated into the git-ignored `.env`
   (section 11).
 - Source: https://www.paradedb.com/docs/start/install.md
 
@@ -75,7 +75,7 @@ same either way. Moving to PG 19 later is a reviewed change to one line.
 
 `pg_search` / ParadeDB Community is **AGPL-3.0**. ParadeDB Enterprise is commercial.
 Source: https://github.com/paradedb/paradedb (README). This is fine for an
-open-source portfolio project and will be stated in the README.
+open-source project and is stated in the README.
 
 ### 6. Is `pg_search` available on Neon? **No.**
 
@@ -85,7 +85,7 @@ open-source portfolio project and will be stated in the README.
   Source: https://neon.com/docs/extensions/pg-extensions (page last updated 2026-12-11).
   The page gives no removal date.
 - Neon's replacement is its own "Lakebase Search" (`lakebase_text` with a
-  `lakebase_bm25` index). We do not adopt it. It would add a second BM25 dialect that
+  `lakebase_bm25` index). It is not adopted. It would add a second BM25 dialect that
   works only on Neon, and the local stack could not reproduce it.
 - `pgvector` 0.8.7 is available on Neon on all plans, Postgres 14 to 19.
 - Neon Free plan (https://neon.com/pricing, last updated 2026-12-08): 1 GB storage
@@ -99,7 +99,7 @@ in-process Python BM25 over the 100K subset, and Neon is used only for catalog a
 
 ## Decision: the stack
 
-The stack in `CLAUDE.md` section 4 is confirmed, with the pinned image above.
+The planned stack is confirmed, with the pinned image above.
 
 Explicitly **not** used:
 
@@ -116,12 +116,12 @@ Explicitly **not** used:
 
 - Phase 1 `docker-compose.yml` uses the pinned tag + digest above and `USING paradedb` index syntax.
 - `CREATE EXTENSION vector` is a separate, explicit step when phase 3 starts. It is not implied by `pg_search`.
-- Any public demo cannot use `pg_search`. The BM25 implementation in `scratch/bm25.py` (phase 6) or an approved library must reach parity with the local `pg_search` rankings. That agreement will be measured, not assumed.
+- Any public demo cannot use `pg_search`. The BM25 implementation in `scratch/bm25.py` (phase 6) or a well-known library must reach parity with the local `pg_search` rankings. That agreement will be measured, not assumed.
 - Re-check this ADR when upgrading ParadeDB. The BM25 syntax changed within the last few releases.
 
 ## Not verified
 
-- The pgvector version pinned in the pg15/16/17 Dockerfiles (pg18 and pg19 were checked; we use pg18).
+- The pgvector version pinned in the pg15/16/17 Dockerfiles (pg18 and pg19 were checked; pg18 is used).
 - When and why Neon removed `pg_search`.
 
 ## Update 2026-12-14 (phase 1 start)

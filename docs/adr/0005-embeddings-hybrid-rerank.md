@@ -26,7 +26,7 @@ latency/quality curve.
 
 Small (6 layers, ~22M parameters) so CPU serving is cheap; both are Apache-2.0.
 
-### Serving: our own ONNX export, no torch at request time
+### Serving: project-built ONNX export, no torch at request time
 
 `jobs/export_models.py` (dependency group `embed`, local only) downloads the pinned
 safetensors, exports with `torch.onnx.export` (opset 17), and checks parity against
@@ -35,7 +35,7 @@ sentence-transformers (max abs diff threshold 1e-4) before writing. Serving and 
 
 - sentence-transformers at serving time: pulls torch (~1 GB wheels, larger attack surface)
   into the API and CI. Rejected.
-- Pre-exported ONNX files from the Hub: third-party export we cannot verify. Rejected.
+- Pre-exported ONNX files from the Hub: third-party export that cannot be verified. Rejected.
 
 Mean pooling and L2 normalisation are done in numpy, matching the sentence-transformers
 pooling config. Batches are length-sorted to cut padding (about 1.6x faster on the catalog).

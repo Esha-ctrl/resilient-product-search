@@ -2,7 +2,7 @@
 
 - ANN (serving): HNSW with a fixed `hnsw.ef_search` from config (deterministic per index build).
 - Exact (evaluation): the index is disabled for the query, so results do not depend on the
-  HNSW graph (CLAUDE.md: "exact search for evaluation").
+  HNSW graph (docs/principles.md §1.6: exact search for evaluation).
 Ties are broken by product_id.
 """
 

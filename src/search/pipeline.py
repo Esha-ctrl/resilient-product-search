@@ -1,4 +1,4 @@
-"""The online search pipeline (CLAUDE.md section 3), shared by the API and the latency benchmark.
+"""The online search pipeline (docs/principles.md §2), shared by the API and the latency benchmark.
 
     parse -> [BM25 || encode query + vector ANN] -> RRF -> LTR -> cross-encoder top-k
 

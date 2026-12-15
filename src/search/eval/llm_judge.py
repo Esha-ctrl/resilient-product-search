@@ -1,4 +1,4 @@
-"""LLM judge for unjudged search results (CLAUDE.md section 5). OFFLINE ONLY.
+"""LLM judge for unjudged search results (docs/principles.md §4.4). OFFLINE ONLY.
 
 Never imported by the serving code (principle 3). Its labels are never mixed into the
 official ESCI metrics and never used for training or tuning.

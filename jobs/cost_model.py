@@ -1,4 +1,4 @@
-"""Generate docs/cost-model.md from measured numbers (CLAUDE.md phase 3, section 8).
+"""Generate docs/cost-model.md from measured numbers (phase 3).
 
 Inputs, all measured by scripts:
 - Postgres relation sizes of the catalog, BM25 index, embedding table and HNSW index;
@@ -165,7 +165,7 @@ if __name__ == "__main__":
         "",
         "Effect of a query-result cache: **not measured yet.** ESCI has one row per unique "
         "query and no traffic log, so query repetition cannot be measured from it. Redis is "
-        "only added after measuring repetition on real or replayed traffic (CLAUDE.md section 4).",
+        "only added after measuring repetition on real or replayed traffic.",
         "",
         "## Levers, in order of effect",
         "",

@@ -1,6 +1,6 @@
 """BM25 retrieval with pg_search, field-weighted: title > brand > bullet points > description.
 
-Determinism: ties are broken by product_id (CLAUDE.md principle 6).
+Determinism: ties are broken by product_id (docs/principles.md §1.6).
 Filters use pdb.const(0) so they restrict results without changing scores.
 """
 

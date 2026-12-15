@@ -14,7 +14,7 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
 ## 2. Planner warning: "not using Top K scan"
 - **Symptom:** `WARNING: Query has LIMIT 100 but is not using Top K scan ... only partial prefix
   of ORDER BY can be pushed down`.
-- **Root cause:** we order by `score DESC, product_id` so that ties are broken deterministically.
+- **Root cause:** results are ordered by `score DESC, product_id` so that ties are broken deterministically.
   `product_id` is not indexed as a sortable fast field, so ParadeDB scores every match and Postgres
   sorts them (e.g. 3,022 matches for "wireless mouse", about 6 ms).
 - **Fix (current):** accepted trade-off at 100K products (p95 full retrieval about 40 ms,

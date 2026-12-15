@@ -3,8 +3,8 @@
 Needs the `embed` dependency group (torch, sentence-transformers, onnx):
     uv run --group embed python jobs/export_models.py
 
-Security (CLAUDE.md section 11): pinned commit hashes, safetensors only, no pickle files,
-trust_remote_code=False. Parity: ONNX outputs (with our own pooling) must match the
+Security (docs/principles.md §5): pinned commit hashes, safetensors only, no pickle files,
+trust_remote_code=False. Parity: ONNX outputs (with the project's pooling) must match the
 sentence-transformers reference within 1e-4, or the export fails.
 """
 

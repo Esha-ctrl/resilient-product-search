@@ -1,6 +1,6 @@
 """ONNX Runtime inference for the bi-encoder and cross-encoder (CPU, no torch at serving time).
 
-Both models are our own ONNX exports of pinned safetensors weights (jobs/export_models.py).
+Both models are project-built ONNX exports of pinned safetensors weights (jobs/export_models.py).
 Bi-encoder: mean pooling over the attention mask + L2 normalisation, as in
 sentence-transformers' all-MiniLM-L6-v2 (verified by the export parity check).
 """

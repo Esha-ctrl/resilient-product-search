@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# Every action is pinned to a full commit SHA (CLAUDE.md section 11).
+# Every action is pinned to a full commit SHA (docs/principles.md §5).
 jobs:
   lint-test:
     runs-on: ubuntu-24.04

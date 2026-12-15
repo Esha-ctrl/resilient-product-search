@@ -1,4 +1,4 @@
-"""All configuration in one place (CLAUDE.md section 12).
+"""All configuration in one place (docs/principles.md).
 
 Secrets come from the git-ignored `.env`. Everything that affects results (dataset commit,
 subset size, seeds, field boosts, gains) is pinned here so a run can be reproduced.
@@ -56,7 +56,7 @@ class SubsetConfig(BaseModel):
 
 
 class SearchConfig(BaseModel):
-    # Field boosts: title > brand > bullet points > description (CLAUDE.md phase 1).
+    # Field boosts: title > brand > bullet points > description (ADR 0003).
     # Chosen a priori, not tuned on test data. Phase 2 learns field weights with LTR.
     boost_title: float = 3.0
     boost_brand: float = 2.0
@@ -92,7 +92,7 @@ class EmbedConfig(BaseModel):
         name="msmarco-minilm-l6",
     )
     hf_dir: Path = ROOT / "models" / "hf"  # pinned safetensors downloads (embed group only)
-    onnx_dir: Path = ROOT / "models" / "onnx"  # our own ONNX exports, used for serving
+    onnx_dir: Path = ROOT / "models" / "onnx"  # project-built ONNX exports, used for serving
     doc_text_version: str = "t1"  # bump when doc_text() changes -> new embedding version
     dims: int = 384
     doc_max_tokens: int = 128
@@ -102,7 +102,7 @@ class EmbedConfig(BaseModel):
     onnx_threads: int = 4  # per serving session (query encoder, cross-encoder)
     batch_threads: int = 8  # catalog backfill job
     cache_dir: Path = ROOT / "data" / "embeddings"  # exported embeddings (CI restores these)
-    # HNSW (pgvector). ef_search is fixed for determinism (CLAUDE.md phase 5).
+    # HNSW (pgvector). ef_search is fixed for determinism (docs/principles.md §1.6).
     hnsw_m: int = 16
     hnsw_ef_construction: int = 64
     hnsw_ef_search: int = 100

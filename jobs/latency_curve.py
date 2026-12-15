@@ -1,11 +1,11 @@
-"""Latency vs quality curve for cross-encoder rerank depth k (CLAUDE.md phase 3).
+"""Latency vs quality curve for cross-encoder rerank depth k (phase 3).
 
 Runs the *served* pipeline (src/search/pipeline.py: HNSW, not exact search) on the golden
 queries for k = 0, 20, 50, 100 and reports NDCG@10 (full retrieval mode) next to
 p50/p95/p99 pipeline latency. Also measures HNSW recall@100 against exact vector search.
 
 Single process, one query at a time, warm caches (one warm-up pass first). Laptop numbers:
-compare depths with each other, not with production (CLAUDE.md section 10).
+compare depths with each other, not with production.
 
 Usage: uv run python jobs/latency_curve.py [--name phase3_latency] [--repeats 3]
 """

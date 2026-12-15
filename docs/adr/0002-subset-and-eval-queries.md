@@ -6,7 +6,7 @@
 
 ## Context
 
-CLAUDE.md section 5 asks for a configurable product subset (default 100,000) that contains
+The evaluation rules ([principles](../principles.md) §3) call for a configurable product subset (default 100,000) that contains
 **every labelled product of every query used in evaluation**, filled up with seeded random
 products, and never drops a labelled product to hit the size target.
 
@@ -26,7 +26,7 @@ Using all 8,956 test queries would need 164,900 labelled products, more than the
    catalog no longer fits the "runs on a laptop" goal as comfortably, and phase 3
    embedding costs double.
 2. **Evaluate on a fixed, seeded sample of test queries** and keep the subset at 100K.
-3. Drop labelled products. This is forbidden by the brief.
+3. Drop labelled products. This is ruled out: it would bias the evaluation.
 
 ## Decision
 

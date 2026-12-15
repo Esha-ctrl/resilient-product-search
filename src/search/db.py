@@ -1,4 +1,4 @@
-"""Postgres connection helpers. Postgres is the single source of truth (CLAUDE.md section 3)."""
+"""Postgres connection helpers. Postgres is the single source of truth (docs/principles.md §2)."""
 
 import psycopg
 

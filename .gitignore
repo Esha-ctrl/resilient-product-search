@@ -27,3 +27,6 @@ Thumbs.db
 .vscode/
 .claude/settings.local.json
 dist/
+
+# Local working notes (not published)
+CLAUDE.md

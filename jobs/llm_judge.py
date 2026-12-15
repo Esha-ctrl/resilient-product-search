@@ -1,4 +1,4 @@
-"""Offline LLM judge (CLAUDE.md section 5). Two steps, in order:
+"""Offline LLM judge (docs/principles.md §4.4). Two steps, in order:
 
 1. validate: judge a fixed, label-stratified sample of train-split pairs that HAVE ESCI labels;
    report accuracy, confusion matrix and Cohen's kappa against the human labels.
@@ -91,7 +91,7 @@ def header(title: str) -> list[str]:
         "",
         "**LLM-judged.** These labels come from an LLM, not from ESCI annotators. They are "
         "reported separately, never merged into the ESCI metrics, and never used for training "
-        "or tuning (CLAUDE.md section 5).",
+        "or tuning (docs/principles.md §4.4).",
         "",
         f"- Judge: `{lj.MODEL}`, prompt `{lj.PROMPT_VERSION}` "
         f"(`src/search/eval/prompts/{lj.PROMPT_VERSION}.txt`), structured output, effort low.",

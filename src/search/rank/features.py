@@ -1,6 +1,6 @@
 """Learning-to-rank features for (query, product) pairs.
 
-Rules (CLAUDE.md phase 2): features come only from the query text and product fields.
+Rules (ADR 0004): features come only from the query text and product fields.
 Nothing is derived from ESCI labels, label counts or test queries.
 All features are pointwise (they do not depend on which other candidates are in the list),
 so the same model works on judged candidates (rerank eval) and on BM25 top-k (full eval, serving).

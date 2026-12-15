@@ -49,7 +49,7 @@ to phase 2**. There it becomes one LTR feature, and its value is measured by fea
 importance instead of a hand-tuned score multiplier.
 
 ## Known limitations (phase 1)
-- API container in docker-compose. It needs a Python base image and the uv image, which are
-  not chosen yet. The API runs on the host with `uv run uvicorn`.
+- API container in docker-compose. It needs a pinned, official Python base image and the uv
+  image, which are not chosen yet. The API runs on the host with `uv run uvicorn`.
 - Spelling lexicon from bullet points and descriptions (would fix runbook case 3).
 - Automatic attribute filters from parsed colour, size and brand (needs a measured precision first).

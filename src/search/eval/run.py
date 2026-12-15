@@ -1,4 +1,4 @@
-"""Run offline evaluation in both modes (CLAUDE.md section 5) and write reports.
+"""Run offline evaluation in both modes (docs/principles.md §4) and write reports.
 
 - rerank: rank only the judged candidates of each query (official KDD Cup Task 1 setup).
 - full:   search the whole catalog subset; also report the unjudged rate.

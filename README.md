@@ -47,7 +47,7 @@ vector side adds candidates BM25 misses.
 **Why the cross-encoder is not served.** The off-the-shelf MS MARCO cross-encoder makes the
 fair evaluation (rerank mode, no judgement gaps) *worse* than hybrid LTR. It looks better in
 full retrieval, but there it also lowers the unjudged rate, so part of that gain may only mean
-it prefers products ESCI happened to label. By principle 2 it stays off (`ce_depth = 0`);
+it prefers products ESCI happened to label. Under [principle 2](docs/principles.md) it stays off (`ce_depth = 0`);
 fine-tuning it on ESCI is phase 4.
 
 **Chosen operating point: cross-encoder depth k = 0.** The latency curve
@@ -60,7 +60,7 @@ other, not with production.
 **How many "irrelevant" results are really unjudged?** About half of the hybrid system's
 top-10 results have no ESCI label. An LLM judge (validated first: moderate agreement with ESCI
 annotators, and lenient on irrelevant products) labels about half of a sample of them as
-relevant. Treat that as an upper bound; it is never used in the metrics or for training.
+relevant. That share is an upper bound; it is never used in the metrics or for training.
 
 Two modes are reported, because ESCI labels only about 20 products per query:
 
@@ -93,6 +93,7 @@ CI also runs pip-audit, gitleaks and the golden-set NDCG@10 gate (`jobs/eval_gat
 
 ## Design records
 
+- [Design principles and evaluation rules](docs/principles.md)
 - [ADR 0001: stack and pre-flight findings](docs/adr/0001-stack.md)
 - [ADR 0002: product subset and evaluation queries](docs/adr/0002-subset-and-eval-queries.md)
 - [ADR 0003: classical baseline](docs/adr/0003-classical-baseline.md)
@@ -105,12 +106,12 @@ CI also runs pip-audit, gitleaks and the golden-set NDCG@10 gate (`jobs/eval_gat
 - The API is not containerised yet (no Python base image chosen yet). It runs on the host.
 - Spelling lexicon uses titles and brands only (known false corrections: runbook case 3).
 - Parsed colour, size and brand are shown in `explain` but not applied as automatic filters.
-- Content-quality score: added in phase 2 as an LTR feature (ADR 0004).
+- Content-quality score: resolved in phase 2 as an LTR feature (ADR 0004).
 
 ## Known limitations (phase 2)
 
 - No hyperparameter search beyond early stopping (on train-split validation queries).
-- No true per-stage timeout or circuit breaker for the reranker yet; it falls back on errors only (phase 5).
+- No circuit breaker yet (phase 5). Per-stage timeouts were added in phase 3 (ADR 0005).
 - The MLflow model registry is not used yet; versions are content hashes plus an `ACTIVE` pointer file.
 
 ## Known limitations (phase 3)

@@ -1,0 +1,181 @@
+{
+ "generated_at": "2026-12-15T16:06:17+00:00",
+ "environment": {
+  "generated_at": "2026-12-15T16:01:31+00:00",
+  "git_commit": "205927a366901688bfa36e1d0226a820ab83c0dc",
+  "git_dirty": false,
+  "hardware": {
+   "platform": "Windows-11-10.0.26200-SP0",
+   "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+   "cpu_count": 8,
+   "note": "latency measured client-side, Postgres in local Docker; not production"
+  },
+  "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "ingest": {
+   "subset": {
+    "seed": 42,
+    "size": 150000,
+    "n_eval_queries": 2000,
+    "n_train_queries": 2500,
+    "n_valid_queries": 500,
+    "n_golden_queries": 200
+   },
+   "checksums": {
+    "shopping_queries_dataset_examples.parquet": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+    "shopping_queries_dataset_products.parquet": "25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265"
+   },
+   "n_products": 150000,
+   "dataset_commit": "7916cdf6ab75a462e77f20ab40428a10923998d5",
+   "n_eval_queries": 2000,
+   "n_train_queries": 2500,
+   "n_valid_queries": 500,
+   "n_golden_queries": 200,
+   "n_required_products": 95060
+  },
+  "index": {
+   "build_id": "81a8817fc63447fe81bc6344194d1663",
+   "built_at": "2026-12-14T13:00:09+00:00",
+   "n_brands": 4940,
+   "n_products": 150000,
+   "n_lexicon_terms": 40593
+  }
+ },
+ "threads": 4,
+ "breaker_reset_s": 30.0,
+ "bundle": {
+  "embedding_version": "minilm-l6-1110a243-t1",
+  "ltr_model": "ltr-31b1e6de6efa",
+  "encoder": "minilm-l6"
+ },
+ "phases": [
+  {
+   "phase": "baseline (warms the last-good cache)",
+   "requests": 376,
+   "ok": 376,
+   "degraded": 0,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {},
+   "p95_ms": 529.0
+  },
+  {
+   "phase": "postgres_down",
+   "requests": 107,
+   "ok": 10,
+   "degraded": 97,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {
+    "postgres_unavailable": 97,
+    "served_from_cache": 97
+   },
+   "p95_ms": 2028.0
+  },
+  {
+   "phase": "recovery after postgres_down",
+   "requests": 385,
+   "ok": 383,
+   "degraded": 2,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {
+    "reranker_timeout": 1,
+    "reranker_failed": 1,
+    "vector_timeout": 1
+   },
+   "p95_ms": 599.0,
+   "recovered_after_s": 0.0
+  },
+  {
+   "phase": "vector_index_slow",
+   "requests": 657,
+   "ok": 0,
+   "degraded": 657,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {
+    "reranker_failed": 654,
+    "vector_circuit_open": 650,
+    "vector_timeout": 7
+   },
+   "p95_ms": 194.0
+  },
+  {
+   "phase": "recovery after vector_index_slow",
+   "requests": 696,
+   "ok": 253,
+   "degraded": 443,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {
+    "vector_circuit_open": 443,
+    "reranker_failed": 440
+   },
+   "p95_ms": 540.0,
+   "recovered_after_s": 12.6
+  },
+  {
+   "phase": "connections_killed",
+   "requests": 220,
+   "ok": 155,
+   "degraded": 65,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {
+    "postgres_unavailable": 65,
+    "served_from_cache": 65
+   },
+   "p95_ms": 590.0
+  },
+  {
+   "phase": "recovery after connections_killed",
+   "requests": 389,
+   "ok": 384,
+   "degraded": 5,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {
+    "reranker_timeout": 5
+   },
+   "p95_ms": 626.0,
+   "recovered_after_s": 0.1
+  },
+  {
+   "phase": "monitoring_down",
+   "requests": 194,
+   "ok": 192,
+   "degraded": 2,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {
+    "reranker_timeout": 2
+   },
+   "p95_ms": 772.0
+  },
+  {
+   "phase": "recovery after monitoring_down",
+   "requests": 359,
+   "ok": 359,
+   "degraded": 0,
+   "clear_503": 0,
+   "errors": 0,
+   "error_examples": [],
+   "fallbacks": {},
+   "p95_ms": 622.0,
+   "recovered_after_s": 0.1
+  }
+ ],
+ "total_errors": 0,
+ "notes": [
+  "connections_killed terminated 129 sessions",
+  "monitoring_down stopped grafana, prometheus"
+ ]
+}

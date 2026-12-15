@@ -1,0 +1,309 @@
+"""Chaos test (phase 5): break one dependency at a time while the API serves continuous
+traffic, and check that it degrades instead of failing, then recovers on its own.
+
+  uv run python -u jobs/chaos_test.py
+
+Faults (each undone at the end of its phase, also on error; no data is changed):
+  postgres_down       docker compose stop db, then start it again
+  vector_index_slow   another session holds an exclusive lock on the active embedding table
+  connections_killed  Postgres terminates the API's sessions every second
+  monitoring_down     docker compose stop prometheus grafana (only if they are running)
+
+Every response is classified: ok, degraded (200 with fallbacks), clear 503 (the documented
+degraded response) or error (anything else: 5xx other than that, timeouts, dropped
+connections). The run passes only with zero errors. Writes reports/phase5_chaos/.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+import threading
+import time
+from collections import Counter
+from contextlib import contextmanager
+from datetime import UTC, datetime
+
+import httpx
+import numpy as np
+import psycopg
+
+from search import bundle as bundles
+from search.config import ROOT, get_settings
+from search.db import connect
+from search.eval.run import environment, load_eval_set
+
+API = "http://127.0.0.1:8001"
+
+
+def compose(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["docker", "compose", *args], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+
+
+def running_services() -> set[str]:
+    return set(compose("ps", "--services", "--status", "running").stdout.split())
+
+
+def wait_db(settings, timeout_s: float = 120) -> None:
+    end = time.time() + timeout_s
+    while time.time() < end:
+        try:
+            with connect(settings, autocommit=True) as conn:
+                conn.execute("SELECT 1")
+                return
+        except psycopg.Error:
+            time.sleep(1)
+    raise SystemExit("database did not come back")
+
+
+@contextmanager
+def postgres_down(settings):
+    compose("stop", "-t", "5", "db")
+    try:
+        yield
+    finally:
+        compose("start", "db")
+        wait_db(settings)
+
+
+@contextmanager
+def vector_index_slow(settings, table: str):
+    conn = connect(settings)  # transaction held open: the lock lasts until rollback
+    try:
+        conn.execute("SET statement_timeout = 0")
+        conn.execute(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE")
+        yield
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@contextmanager
+def connections_killed(settings):
+    stop = threading.Event()
+    killed = Counter()
+
+    def killer() -> None:
+        with connect(settings, autocommit=True) as conn:
+            while not stop.wait(1.0):
+                n = conn.execute(
+                    "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND backend_type = 'client backend' "
+                    "AND usename = current_user AND pid <> pg_backend_pid()"
+                ).fetchone()[0]
+                killed["sessions"] += n
+
+    t = threading.Thread(target=killer)
+    t.start()
+    try:
+        yield killed
+    finally:
+        stop.set()
+        t.join()
+
+
+@contextmanager
+def monitoring_down():
+    stopped = sorted({"prometheus", "grafana"} & running_services())
+    if stopped:
+        compose("stop", "-t", "5", *stopped)
+    try:
+        yield stopped
+    finally:
+        if stopped:
+            compose("--profile", "observability", "start", *stopped)
+
+
+def classify(status: int | None, body: dict | None) -> str:
+    if status == 200:
+        return "degraded" if body and body.get("degraded") else "ok"
+    if status == 503 and body and body.get("degraded"):
+        return "clear_503"
+    return "error"
+
+
+def summarise(name: str, evs: list[dict], fault_end: float | None) -> dict:
+    kinds = Counter(e["kind"] for e in evs)
+    fallbacks = Counter(f for e in evs for f in e.get("fallbacks", []))
+    ms = [e["ms"] for e in evs if e["kind"] != "error"]
+    errors = {e.get("error", str(e.get("status"))) for e in evs if e["kind"] == "error"}
+    out = {
+        "phase": name,
+        "requests": len(evs),
+        "ok": kinds["ok"],
+        "degraded": kinds["degraded"],
+        "clear_503": kinds["clear_503"],
+        "errors": kinds["error"],
+        "error_examples": sorted(errors)[:3],
+        "fallbacks": dict(fallbacks.most_common()),
+        "p95_ms": round(float(np.percentile(ms, 95)), 0) if ms else None,
+    }  # fmt: skip
+    if fault_end is not None:
+        healthy = [e["t"] for e in evs if e["t"] >= fault_end and e["kind"] == "ok"]
+        out["recovered_after_s"] = round(min(healthy) - fault_end, 1) if healthy else None
+    return out
+
+
+def render(s: dict) -> str:
+    lines = [
+        "# Phase 5: chaos test",
+        "",
+        "_Generated by `jobs/chaos_test.py`. Do not edit by hand._",
+        "",
+        f"- Load: {s['threads']} client threads sending golden-set queries over HTTP to one API "
+        "process on 127.0.0.1, while one dependency at a time is broken and then restored. "
+        "Laptop numbers.",
+        "- Kinds: ok = 200 without fallback; degraded = 200 with a fallback; clear 503 = the "
+        "documented degraded response when no cached answer exists; error = anything else.",
+        f"- **Total errors: {s['total_errors']}** (the run passes only at zero).",
+        "",
+        "| Phase | Requests | OK | Degraded | Clear 503 | Errors | p95 ms | Fallbacks "
+        "| Healthy again after |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for p in s["phases"]:
+        rec = p.get("recovered_after_s")
+        rec = (
+            "-"
+            if "recovered_after_s" not in p
+            else ("not within phase" if rec is None else f"{rec} s")
+        )
+        lines.append(
+            f"| {p['phase']} | {p['requests']} | {p['ok']} | {p['degraded']} | {p['clear_503']} "
+            f"| {p['errors']} | {p['p95_ms']} | {p['fallbacks'] or ''} | {rec} |"
+        )  # fmt: skip
+    lines += [
+        "",
+        "'Healthy again after' is measured in the recovery phase that follows each fault: "
+        "seconds from restoring the dependency to the first response without any fallback. "
+        "After the vector fault this includes the vector circuit breaker's cool-down "
+        f"({s['breaker_reset_s']:.0f} s from its last failed trial).",
+        "",
+        "With the vector branch down, LTR is skipped as well (it uses the vector cosine as a "
+        "feature) and reports `reranker_failed` without counting against the LTR breaker "
+        "(ADR 0005); the result is BM25 order.",
+        "",
+        f"Notes: {'; '.join(s['notes'])}.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--baseline-s", type=float, default=35.0)
+    ap.add_argument("--fault-s", type=float, default=20.0)
+    ap.add_argument("--recover-s", type=float, default=40.0)
+    args = ap.parse_args()
+    s = get_settings()
+    with connect(s, autocommit=True) as conn:
+        queries = [q.query for q in load_eval_set(conn, golden_only=True)]
+        env = environment(conn)
+        live = bundles.current(conn, s)
+        table = conn.execute(
+            "SELECT table_name FROM embedding_versions WHERE version = %s",
+            [live.embedding_version],
+        ).fetchone()[0]
+
+    api = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "search.serve.app:app", "--host", "127.0.0.1",
+         "--port", "8001", "--log-level", "warning"],
+        cwd=ROOT,
+    )  # fmt: skip
+    events: list[dict] = []
+    lock = threading.Lock()
+    stop = threading.Event()
+    marks: list[tuple[str, float, float | None]] = []  # (phase, start, fault_end)
+    notes: list[str] = []
+    try:
+        for _ in range(120):
+            try:
+                if httpx.get(f"{API}/health", timeout=1).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                time.sleep(0.5)
+        else:
+            raise SystemExit("API did not start")
+
+        def client(worker: int) -> None:
+            i = worker
+            with httpx.Client(base_url=API, timeout=10) as c:
+                while not stop.is_set():
+                    q = queries[i % len(queries)]
+                    i += args.threads
+                    t0 = time.perf_counter()
+                    ev: dict = {"t": time.time()}
+                    try:
+                        r = c.get("/search", params={"q": q, "k": 10})
+                        body = r.json()
+                        ev |= {"status": r.status_code, "fallbacks": body.get("fallbacks", [])}
+                        ev["kind"] = classify(r.status_code, body)
+                    except Exception as e:  # dropped connection, timeout, bad body
+                        ev |= {"status": None, "kind": "error", "error": type(e).__name__}
+                    ev["ms"] = (time.perf_counter() - t0) * 1000
+                    with lock:
+                        events.append(ev)
+
+        workers = [threading.Thread(target=client, args=(w,)) for w in range(args.threads)]
+        for w in workers:
+            w.start()
+
+        def phase(name: str, seconds: float, fault_end: float | None = None) -> None:
+            marks.append((name, time.time(), fault_end))
+            time.sleep(seconds)
+
+        phase("baseline (warms the last-good cache)", args.baseline_s)
+        faults = [
+            ("postgres_down", lambda: postgres_down(s)),
+            ("vector_index_slow", lambda: vector_index_slow(s, table)),
+            ("connections_killed", lambda: connections_killed(s)),
+            ("monitoring_down", monitoring_down),
+        ]
+        for name, fault in faults:
+            # The fault phase starts before injection (docker stop takes seconds) and ends
+            # once the dependency is restored (restart included), so no response is counted
+            # in the wrong phase.
+            marks.append((name, time.time(), None))
+            with fault() as info:
+                time.sleep(args.fault_s)
+            if name == "connections_killed":
+                notes.append(f"connections_killed terminated {info['sessions']} sessions")
+            if name == "monitoring_down":
+                notes.append(
+                    f"monitoring_down stopped {', '.join(info)}"
+                    if info
+                    else "monitoring_down skipped the stop: Prometheus and Grafana were not running"
+                )
+            phase(f"recovery after {name}", args.recover_s, fault_end=time.time())
+        stop.set()
+        for w in workers:
+            w.join()
+        t_end = time.time()
+    finally:
+        stop.set()
+        api.terminate()
+        api.wait(timeout=30)
+
+    bounds = [m[1] for m in marks] + [t_end]
+    phases = [
+        summarise(name, [e for e in events if lo <= e["t"] < hi], fault_end)
+        for (name, _, fault_end), lo, hi in zip(marks, bounds, bounds[1:], strict=False)
+    ]
+    summary = {
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "environment": env,
+        "threads": args.threads,
+        "breaker_reset_s": s.resilience.breaker_reset_s,
+        "bundle": live.as_dict(),
+        "phases": phases,
+        "total_errors": sum(p["errors"] for p in phases),
+        "notes": notes,
+    }
+    out = s.eval.reports_dir / "phase5_chaos"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", "utf-8")
+    (out / "report.md").write_text(render(summary), "utf-8")
+    print(f"-> {out / 'report.md'} total_errors={summary['total_errors']}")
+    sys.exit(1 if summary["total_errors"] else 0)

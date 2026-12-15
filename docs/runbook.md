@@ -185,3 +185,21 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
   `sum(rate(search_requests_total{status=~"5.."}[1m]))` returns an empty result, and an empty
   result divided by anything is still empty.
 - **Fix:** `(... or vector(0)) / ...`, so the rate is 0 when there are requests but no errors.
+
+## 22. Under overload the LTR circuit breaker stays open and ranking quality drops
+- **Symptom:** in the load test (`reports/phase5_load/`) at the highest user count almost
+  every response was degraded with `reranker_circuit_open`; throughput rose and latency
+  stopped growing, but results were served in fused (RRF) order without LTR.
+- **Root cause:** saturation, not a fault. Throughput levels off from a few concurrent users;
+  beyond that requests queue and the Postgres-bound stages (LTR feature queries, BM25, fetch)
+  slow down together. LTR passes its time budget, five consecutive timeouts open the
+  breaker, and each half-open trial request under the same load times out again.
+- **Behaviour:** as designed for a fault (degrade, never fail), and it acts as load
+  shedding: skipping LTR is what kept errors at zero. For overload it is a blunt tool: a
+  quality drop for every request instead of a slower answer for some.
+- **Options, by cost:** fewer LTR candidates or a cheaper feature query (less database work
+  per request); a connection pool (each request opens its own connections today); admission
+  control (reject or queue beyond the measured saturation point, with a 503 and Retry-After);
+  more API and database capacity. Each needs a before/after run of `jobs/load_test.py`.
+- **Watch:** the dashboard's fallback-rate and circuit-breaker panels; a breaker that opens
+  with no error in the logs points to load, not to a broken stage.

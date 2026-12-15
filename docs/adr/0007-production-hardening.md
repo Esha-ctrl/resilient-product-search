@@ -4,7 +4,7 @@
 - Phase: 5
 
 Measured results live in generated files; this ADR links to them and does not repeat numbers:
-`reports/phase5_swap/`, `reports/phase5_observability/`.
+`reports/phase5_swap/`, `reports/phase5_observability/`, `reports/phase5_load/`.
 
 ## Context
 
@@ -97,6 +97,14 @@ the exact checkpoint.
   variable would silently fall back to Grafana's default password.
 - `jobs/observability_check.py` runs the API under load and records what Prometheus, Grafana
   and the traces actually show.
+
+### Load testing
+
+**Locust** (`loadtests/locustfile.py`, dev dependency) drives the API in a closed loop with
+golden-set queries; `jobs/load_test.py` steps the number of concurrent users and combines the
+client view (throughput, p50/p95/p99, failures) with the server view read from the API's own
+`/metrics` before and after each step (p95 per stage, fallbacks). The per-stage numbers show
+which stage saturates first; findings and options are in runbook case 22.
 
 ## Consequences
 

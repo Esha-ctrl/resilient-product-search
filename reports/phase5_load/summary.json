@@ -1,0 +1,192 @@
+{
+ "generated_at": "2026-12-15T15:52:27+00:00",
+ "environment": {
+  "generated_at": "2026-12-15T15:48:19+00:00",
+  "git_commit": "9f972f7d999fc941a48c6b32adedd914c951ca27",
+  "git_dirty": true,
+  "hardware": {
+   "platform": "Windows-11-10.0.26200-SP0",
+   "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+   "cpu_count": 8,
+   "note": "latency measured client-side, Postgres in local Docker; not production"
+  },
+  "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "ingest": {
+   "subset": {
+    "seed": 42,
+    "size": 150000,
+    "n_eval_queries": 2000,
+    "n_train_queries": 2500,
+    "n_valid_queries": 500,
+    "n_golden_queries": 200
+   },
+   "checksums": {
+    "shopping_queries_dataset_examples.parquet": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+    "shopping_queries_dataset_products.parquet": "25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265"
+   },
+   "n_products": 150000,
+   "dataset_commit": "7916cdf6ab75a462e77f20ab40428a10923998d5",
+   "n_eval_queries": 2000,
+   "n_train_queries": 2500,
+   "n_valid_queries": 500,
+   "n_golden_queries": 200,
+   "n_required_products": 95060
+  },
+  "index": {
+   "build_id": "81a8817fc63447fe81bc6344194d1663",
+   "built_at": "2026-12-14T13:00:09+00:00",
+   "n_brands": 4940,
+   "n_products": 150000,
+   "n_lexicon_terms": 40593
+  }
+ },
+ "step_s": 45,
+ "warmup_s": 10,
+ "steps": [
+  {
+   "users": 1,
+   "client": {
+    "requests": 248,
+    "failures": 0,
+    "rps": 5.6,
+    "p50_ms": 170.0,
+    "p95_ms": 270.0,
+    "p99_ms": 290.0,
+    "max_ms": 338.0
+   },
+   "server": {
+    "status": {
+     "200": 249
+    },
+    "fallbacks": {},
+    "degraded": 0,
+    "p95_ms": {
+     "parse": 4.8,
+     "bm25": 93.4,
+     "encode": 6.2,
+     "vector": 24.4,
+     "ltr": 191.7,
+     "fetch": 4.8,
+     "total": 281.2
+    }
+   }
+  },
+  {
+   "users": 2,
+   "client": {
+    "requests": 374,
+    "failures": 0,
+    "rps": 8.4,
+    "p50_ms": 230.0,
+    "p95_ms": 350.0,
+    "p99_ms": 450.0,
+    "max_ms": 597.0
+   },
+   "server": {
+    "status": {
+     "200": 375
+    },
+    "fallbacks": {},
+    "degraded": 0,
+    "p95_ms": {
+     "parse": 4.8,
+     "bm25": 179.4,
+     "encode": 10.3,
+     "vector": 82.4,
+     "ltr": 196.9,
+     "fetch": 8.3,
+     "total": 368.8
+    }
+   }
+  },
+  {
+   "users": 4,
+   "client": {
+    "requests": 479,
+    "failures": 0,
+    "rps": 10.7,
+    "p50_ms": 360.0,
+    "p95_ms": 520.0,
+    "p99_ms": 580.0,
+    "max_ms": 616.0
+   },
+   "server": {
+    "status": {
+     "200": 482
+    },
+    "fallbacks": {},
+    "degraded": 0,
+    "p95_ms": {
+     "parse": 4.8,
+     "bm25": 188.1,
+     "encode": 45.1,
+     "vector": 149.8,
+     "ltr": 293.3,
+     "fetch": 62.3,
+     "total": 495.6
+    }
+   }
+  },
+  {
+   "users": 8,
+   "client": {
+    "requests": 518,
+    "failures": 0,
+    "rps": 11.6,
+    "p50_ms": 680.0,
+    "p95_ms": 890.0,
+    "p99_ms": 1000.0,
+    "max_ms": 1179.0
+   },
+   "server": {
+    "status": {
+     "200": 525
+    },
+    "fallbacks": {
+     "reranker_timeout": 5
+    },
+    "degraded": 5,
+    "p95_ms": {
+     "parse": 4.8,
+     "bm25": 261.0,
+     "encode": 84.7,
+     "vector": 212.9,
+     "ltr": 476.8,
+     "fetch": 96.1,
+     "total": 882.8
+    }
+   }
+  },
+  {
+   "users": 16,
+   "client": {
+    "requests": 1247,
+    "failures": 0,
+    "rps": 28.0,
+    "p50_ms": 510.0,
+    "p95_ms": 900.0,
+    "p99_ms": 1400.0,
+    "max_ms": 1516.0
+   },
+   "server": {
+    "status": {
+     "200": 1257
+    },
+    "fallbacks": {
+     "reranker_timeout": 12,
+     "reranker_circuit_open": 1240
+    },
+    "degraded": 1252,
+    "p95_ms": {
+     "parse": 4.8,
+     "bm25": 631.6,
+     "encode": 21.9,
+     "vector": 266.1,
+     "ltr": 4.8,
+     "fetch": 90.7,
+     "total": 945.3
+    }
+   }
+  }
+ ]
+}

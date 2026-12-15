@@ -44,9 +44,10 @@ def test_doc_and_ce_text_skip_empty_fields():
 
 class FakeEncoder:
     def __init__(self, fail: bool = False, delay: float = 0.0) -> None:
-        self.fail, self.delay = fail, delay
+        self.fail, self.delay, self.calls = fail, delay, 0
 
     def encode(self, texts, batch_size=64):
+        self.calls += 1
         time.sleep(self.delay)
         if self.fail:
             raise RuntimeError("encoder down")
@@ -68,10 +69,12 @@ class FakeLTR:
     version = "ltr-test"
     needs_cosine = True
 
-    def __init__(self, fail: bool = False) -> None:
-        self.fail = fail
+    def __init__(self, fail: bool = False, delay: float = 0.0) -> None:
+        self.fail, self.delay, self.calls = fail, delay, 0
 
     def rank(self, conn, p, cands, cfg, cosine=None):
+        self.calls += 1
+        time.sleep(self.delay)
         if self.fail:
             raise RuntimeError("ltr broken")
         return sorted(((c, cosine[c]) for c in cands), key=lambda t: (-t[1], t[0]))
@@ -105,6 +108,8 @@ def comps(**kw) -> Components:
     s = Settings()
     s.embed.ce_timeout_ms = 200
     s.embed.vector_timeout_ms = 200
+    s.resilience.ltr_timeout_ms = 200
+    s.resilience.breaker_failures = 2
     base = {
         "settings": s,
         "parser": QueryParser({}, set(), spelling=False),
@@ -205,3 +210,48 @@ def test_bi_encoder_returns_input_order_despite_length_sorting():
     one_by_one = np.vstack([enc.encode([t]) for t in texts])
     assert np.allclose(together, one_by_one, atol=1e-5)
     assert np.allclose(np.linalg.norm(together, axis=1), 1.0, atol=1e-5)
+
+
+# --- Phase 5: fallback matrix ("reranker slow or down", circuit breakers) ---
+
+
+def test_ltr_timeout_keeps_fused_order(stubs):
+    fused = run(comps())
+    r = run(comps(ltr=FakeLTR(delay=0.5)))
+    assert r.ranker == "rrf"
+    assert r.fallbacks == ["reranker_timeout"]
+    assert r.ordered == fused.ordered
+
+
+def test_vector_breaker_opens_and_skips_the_stage(stubs):
+    enc = FakeEncoder(fail=True)
+    c = comps(bi_encoder=enc)
+    assert run(c).fallbacks == ["vector_unavailable"]
+    assert run(c).fallbacks == ["vector_unavailable"]  # 2nd failure opens the breaker
+    r = run(c)
+    assert r.fallbacks == ["vector_circuit_open"]
+    assert r.ranker == "bm25"
+    assert enc.calls == 2  # the open breaker skipped the encoder
+
+
+def test_ltr_breaker_opens_after_timeouts(stubs):
+    ltr = FakeLTR(delay=0.5)
+    c = comps(ltr=ltr)
+    run(c), run(c)
+    r = run(c)
+    assert r.fallbacks == ["reranker_circuit_open"]
+    assert r.ranker == "rrf"
+    assert ltr.calls == 2
+
+
+def test_cross_encoder_breaker_opens(stubs):
+    c = comps(ltr=FakeLTR(), cross_encoder=FakeCE(fail=True))
+    run(c, 2), run(c, 2)
+    assert run(c, 2).fallbacks == ["cross_encoder_circuit_open"]
+
+
+def test_vector_outage_does_not_open_the_ltr_breaker(stubs):
+    c = comps(ltr=FakeLTR(), bi_encoder=FakeEncoder(fail=True))
+    for _ in range(3):
+        run(c)
+    assert c.breaker("ltr").state == "closed"

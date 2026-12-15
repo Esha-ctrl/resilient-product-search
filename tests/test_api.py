@@ -166,3 +166,55 @@ def test_live_vector_failure_falls_back_to_bm25(live_client):
     assert "vector_unavailable" in body["fallbacks"]
     assert body["embedding_version"] is None
     assert len(body["results"]) == 10
+
+
+# --- Phase 5: "Postgres slow or down" -> last healthy response, else a clear 503 ---
+
+
+class FakeConn:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, *args, **kwargs):
+        return self
+
+    def fetchall(self):
+        return [("p1", "Red shoe", "Acme", "red", "", "")]
+
+
+def test_postgres_failure_serves_last_good_response(monkeypatch):
+    from search.pipeline import Result
+
+    db = {"up": False}
+
+    def connect(*args, **kwargs):
+        if not db["up"]:
+            raise psycopg.errors.QueryCanceled("statement timeout (simulated slow Postgres)")
+        return FakeConn()
+
+    monkeypatch.setattr(app_module, "connect", connect)
+    monkeypatch.setattr(
+        app_module,
+        "run_pipeline",
+        lambda *a, **kw: Result([("p1", 1.0)], {"p1": 1.0}, {}, "bm25", [], {}),
+    )
+    with TestClient(app_module.app) as c:
+        db["up"] = True
+        healthy = c.get("/search", params={"q": "red shoe"})
+        assert healthy.status_code == 200
+        assert "served_from_cache" not in healthy.json()["fallbacks"]
+
+        db["up"] = False
+        cached = c.get("/search", params={"q": "red shoe"})
+        assert cached.status_code == 200
+        body = cached.json()
+        assert body["degraded"] is True
+        assert {"postgres_unavailable", "served_from_cache"} <= set(body["fallbacks"])
+        assert body["results"] == healthy.json()["results"]
+
+        uncached = c.get("/search", params={"q": "blue shoe"})
+        assert uncached.status_code == 503
+        assert "served_from_cache" not in uncached.json()["fallbacks"]

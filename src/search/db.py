@@ -67,6 +67,7 @@ def connect(settings: Settings | None = None, *, autocommit: bool = False) -> ps
     return psycopg.connect(
         s.conninfo(),
         autocommit=autocommit,
+        connect_timeout=s.resilience.connect_timeout_s,
         options=f"-c statement_timeout={s.search.statement_timeout_ms}",
     )
 

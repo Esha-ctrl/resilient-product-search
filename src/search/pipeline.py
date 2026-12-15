@@ -5,10 +5,14 @@
 Every stage after BM25 degrades instead of failing (principle 7):
 - query encoder or vector search fails  -> BM25 only           (`vector_unavailable`)
 - ... or exceeds vector_timeout_ms      -> BM25 only           (`vector_timeout`)
-- LTR fails                             -> fused (RRF) order   (`reranker_failed`)
+- LTR fails / exceeds ltr_timeout_ms    -> fused (RRF) order   (`reranker_failed`,
+                                                                `reranker_timeout`)
 - cross-encoder fails / exceeds budget  -> previous order      (`cross_encoder_failed`,
                                                                 `cross_encoder_timeout`)
-BM25 failing is a Postgres failure and is handled by the caller.
+- a stage's circuit breaker is open     -> stage skipped       (`vector_circuit_open`,
+                                                                `reranker_circuit_open`,
+                                                                `cross_encoder_circuit_open`)
+BM25 failing is a Postgres failure and is handled by the caller (cached response or 503).
 """
 
 import logging
@@ -24,6 +28,7 @@ from search.config import Settings
 from search.embed.onnx_models import BiEncoder, CrossEncoder, ce_text
 from search.query.parse import ParsedQuery, QueryParser
 from search.rank.ltr import LtrModel
+from search.resilience import CircuitBreaker
 from search.retrieve import bm25, fusion, vector
 
 log = logging.getLogger(__name__)
@@ -41,6 +46,13 @@ class Components:
     cross_encoder: CrossEncoder | None = None
     ltr: LtrModel | None = None
     emb: dict | None = None  # active embedding version: {"version", "table"}
+    breakers: dict[str, CircuitBreaker] = field(default_factory=dict)
+
+    def breaker(self, stage: str) -> CircuitBreaker:
+        r = self.settings.resilience
+        if stage not in self.breakers:
+            self.breakers[stage] = CircuitBreaker(stage, r.breaker_failures, r.breaker_reset_s)
+        return self.breakers[stage]
 
 
 @dataclass
@@ -51,6 +63,16 @@ class Result:
     ranker: str
     fallbacks: list[str] = field(default_factory=list)
     timings_ms: dict[str, float] = field(default_factory=dict)
+
+
+def _cancel_running_query(conn: object) -> None:
+    """Cancel the statement a timed-out stage is running, so the connection can be reused."""
+    cancel = getattr(conn, "cancel_safe", None)
+    if cancel is not None:
+        try:
+            cancel(timeout=1.0)
+        except Exception:
+            log.exception("could not cancel the running query")
 
 
 def _ms(t0: float) -> float:
@@ -114,6 +136,9 @@ def run(
     use_vector = comps.bi_encoder is not None and comps.emb is not None and vec_conn is not None
     if not use_vector:
         fallbacks.append("vector_unavailable")
+    elif not comps.breaker("vector").allow():
+        use_vector = False
+        fallbacks.append("vector_circuit_open")
 
     def vector_branch() -> tuple[np.ndarray, list[bm25.Hit]]:
         t = time.perf_counter()
@@ -138,12 +163,16 @@ def run(
         remaining = e.vector_timeout_ms / 1000 - (time.perf_counter() - t_all)
         try:
             qvec, vec_hits = fut.result(timeout=max(remaining, 0.0))
+            comps.breaker("vector").record_success()
         except FutureTimeout:
             log.warning("vector branch exceeded %d ms; serving BM25 only", e.vector_timeout_ms)
+            _cancel_running_query(vec_conn)
             fallbacks.append("vector_timeout")
+            comps.breaker("vector").record_failure()
         except Exception:
             log.exception("vector branch failed; serving BM25 only")
             fallbacks.append("vector_unavailable")
+            comps.breaker("vector").record_failure()
     timings["retrieve"] = _ms(t_all)
 
     bm25_scores = {h.product_id: h.score for h in bm25_hits}
@@ -160,24 +189,48 @@ def run(
     cosine: dict[str, float] = {}
     if comps.ltr is not None and ordered:
         t = time.perf_counter()
-        try:
-            cands = [pid for pid, _ in ordered]
-            if comps.ltr.needs_cosine:
-                if qvec is None:
-                    raise ValueError("LTR needs cosine but the vector branch is unavailable")
-                cosine = vector.cosine_for(conn, comps.emb["table"], qvec, cands)
-            ordered = comps.ltr.rank(conn, p, cands, s.search, cosine or None)
-            ranker = "ltr"
-        except Exception:
-            log.exception("LTR failed; serving fused order")
+        ltr, brk = comps.ltr, comps.breaker("ltr")
+        if ltr.needs_cosine and qvec is None:
+            # Not an LTR fault (the vector branch is down), so the breaker is not touched.
+            log.warning("LTR needs cosine but the vector branch is unavailable")
             fallbacks.append("reranker_failed")
+        elif not brk.allow():
+            fallbacks.append("reranker_circuit_open")
+        else:
+            cands = [pid for pid, _ in ordered]
+
+            def ltr_stage() -> tuple[dict[str, float], list[tuple[str, float]]]:
+                cos = (
+                    vector.cosine_for(conn, comps.emb["table"], qvec, cands)
+                    if ltr.needs_cosine
+                    else {}
+                )
+                return cos, ltr.rank(conn, p, cands, s.search, cos or None)
+
+            fut = _POOL.submit(ltr_stage)
+            try:
+                cosine, ordered = fut.result(timeout=s.resilience.ltr_timeout_ms / 1000)
+                ranker = "ltr"
+                brk.record_success()
+            except FutureTimeout:
+                log.warning("LTR exceeded %d ms; serving fused order", s.resilience.ltr_timeout_ms)
+                _cancel_running_query(conn)
+                fallbacks.append("reranker_timeout")
+                brk.record_failure()
+            except Exception:
+                log.exception("LTR failed; serving fused order")
+                fallbacks.append("reranker_failed")
+                brk.record_failure()
         timings["ltr"] = _ms(t)
 
     ce_depth = e.ce_depth if ce_depth is None else ce_depth
     if ce_depth > 0 and ordered:
         t = time.perf_counter()
+        brk = comps.breaker("cross_encoder")
         if comps.cross_encoder is None:
             fallbacks.append("cross_encoder_unavailable")
+        elif not brk.allow():
+            fallbacks.append("cross_encoder_circuit_open")
         else:
             try:
                 ids = [pid for pid, _ in ordered[:ce_depth]]
@@ -186,14 +239,17 @@ def run(
                 scores = fut.result(timeout=e.ce_timeout_ms / 1000)
                 ordered = ce_reorder(ordered, dict(zip(ids, scores, strict=True)), ce_depth)
                 ranker = f"{ranker}+ce{ce_depth}"
+                brk.record_success()
             except FutureTimeout:
                 log.warning("cross-encoder exceeded %d ms; serving previous order", e.ce_timeout_ms)
                 fallbacks.append("cross_encoder_timeout")
+                brk.record_failure()
             except psycopg.Error:
                 raise
             except Exception:
                 log.exception("cross-encoder failed; serving previous order")
                 fallbacks.append("cross_encoder_failed")
+                brk.record_failure()
         timings["cross_encoder"] = _ms(t)
 
     timings["pipeline"] = _ms(t_all)

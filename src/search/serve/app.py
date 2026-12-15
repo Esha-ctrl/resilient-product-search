@@ -3,7 +3,9 @@
 GET /search?q=...&k=20&brand=...&color=...&explain=true
 
 Pipeline (src/search/pipeline.py): parse -> [BM25 || vector] -> RRF -> LTR -> cross-encoder.
-Every response carries `degraded` and the fallbacks that fired (principle 7).
+Every response carries `degraded` and the fallbacks that fired (principle 7). When Postgres
+fails, the last healthy response for the same request is served (`served_from_cache`), else a
+clear 503.
 """
 
 import logging
@@ -21,6 +23,7 @@ from search.db import connect
 from search.pipeline import Components, load_components
 from search.pipeline import run as run_pipeline
 from search.query.parse import QueryParser
+from search.resilience import ResponseCache
 from search.retrieve import bm25
 
 log = logging.getLogger(__name__)
@@ -65,6 +68,7 @@ class AppState:
         self.comps = Components(settings=settings, parser=QueryParser({}, set(), spelling=False))
         self.load_problems: list[str] = ["parser_resources_unavailable"]
         self.index_build_id: str | None = None
+        self.cache = ResponseCache(settings.resilience.cache_entries)
 
     def load(self) -> None:
         """Load parser resources and models. Anything missing degrades, never crashes."""
@@ -124,6 +128,31 @@ def search(
         sizes=p.sizes,
     )
 
+    # The serving versions are part of the key, so a cached response is exactly what this
+    # index build and these models served.
+    cache_key = (
+        q,
+        k,
+        brand,
+        color,
+        explain,
+        state.index_build_id,
+        comps.emb["version"] if comps.emb else None,
+        comps.ltr.version if comps.ltr else None,
+    )
+
+    def from_cache(timings: dict[str, float]) -> SearchResponse | None:
+        cached = state.cache.get(cache_key)
+        if cached is None:
+            return None
+        return cached.model_copy(
+            update={
+                "degraded": True,
+                "fallbacks": sorted({*fallbacks, "postgres_unavailable", "served_from_cache"}),
+                "timings_ms": timings,
+            }
+        )
+
     def degraded_503(timings: dict[str, float]) -> JSONResponse:
         body = SearchResponse(
             query=q,
@@ -158,7 +187,9 @@ def search(
             result.timings_ms["fetch"] = round((time.perf_counter() - t_fetch) * 1000, 3)
     except psycopg.Error:
         log.exception("search backend failed")
-        return degraded_503({"parse": parse_ms})
+        timings = {"parse": parse_ms, "total": round((time.perf_counter() - t0) * 1000, 3)}
+        cached = from_cache(timings)
+        return cached if cached is not None else degraded_503(timings)
 
     fallbacks = sorted({*fallbacks, *result.fallbacks})
     cols = ("product_id", "title", "brand", "color", "bullet_point", "description")
@@ -180,8 +211,8 @@ def search(
         )
     timings = {"parse": parse_ms, **result.timings_ms}
     timings["total"] = round((time.perf_counter() - t0) * 1000, 3)
-    vector_used = comps.emb is not None and "vector_unavailable" not in fallbacks
-    return SearchResponse(
+    vector_used = comps.emb is not None and not any(f.startswith("vector_") for f in fallbacks)
+    response = SearchResponse(
         query=q,
         parsed=parsed,
         results=results,
@@ -193,3 +224,6 @@ def search(
         embedding_version=comps.emb["version"] if vector_used else None,
         timings_ms=timings,
     )
+    if not result.fallbacks:  # only healthy pipeline results become the "last good" answer
+        state.cache.put(cache_key, response)
+    return response

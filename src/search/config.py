@@ -72,6 +72,22 @@ class SearchConfig(BaseModel):
     brand_min_products: int = 5
 
 
+class ResilienceConfig(BaseModel):
+    """Fallbacks beyond per-stage timeouts (phase 5, src/search/resilience.py)."""
+
+    # LTR time budget. The whole served pipeline measured p95 212 ms at depth 0
+    # (reports/phase3_latency/), so 500 ms is only exceeded when something is wrong.
+    ltr_timeout_ms: int = 500
+    # Circuit breaker per stage (vector, LTR, cross-encoder): open after this many consecutive
+    # failures or timeouts, retry one request after reset_s seconds.
+    breaker_failures: int = 5
+    breaker_reset_s: float = 30.0
+    # Last healthy response per query, served only when Postgres fails (0 disables it).
+    cache_entries: int = 10_000
+    # Postgres connection attempt limit, so a hung database cannot block a request.
+    connect_timeout_s: int = 2
+
+
 class ModelSpec(BaseModel):
     repo: str
     revision: str  # Hugging Face commit hash: never a branch or tag
@@ -186,6 +202,7 @@ class Settings(BaseSettings):
     embed: EmbedConfig = EmbedConfig()
     rank: RankConfig = RankConfig()
     feedback: FeedbackConfig = FeedbackConfig()
+    resilience: ResilienceConfig = ResilienceConfig()
     eval: EvalConfig = EvalConfig()
 
     def conninfo(self) -> str:

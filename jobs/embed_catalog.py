@@ -2,6 +2,8 @@
 
 Resumable: re-running continues where it stopped. Usage:
     uv run python jobs/embed_catalog.py [--no-activate]
+    uv run python jobs/embed_catalog.py --encoder ft-clicks --no-activate --no-export-cache
+(--encoder: another exported model in models/onnx/; its version is named after its manifest.)
 """
 
 import argparse
@@ -19,14 +21,19 @@ from search.index.vectors import (
     ensure_version,
     export_cache,
     import_cache,
+    settings_for_encoder,
 )
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-activate", action="store_true")
+    ap.add_argument("--encoder", default=None, help="directory under models/onnx/")
+    ap.add_argument("--no-export-cache", action="store_true")
     args = ap.parse_args()
     s = get_settings()
+    if args.encoder:
+        s = settings_for_encoder(s, args.encoder)
     e = s.embed
     encoder = BiEncoder(e.onnx_dir / e.bi_encoder.name, e.doc_max_tokens, e.batch_threads)
     t0 = time.perf_counter()
@@ -39,7 +46,7 @@ if __name__ == "__main__":
         meta = build_hnsw(conn, s)
         if not args.no_activate:
             activate(conn, meta["version"])
-        if n:
+        if n and not args.no_export_cache:
             export_cache(conn, s)
     meta |= {
         "loaded_from_cache": cached,

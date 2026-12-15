@@ -118,3 +118,34 @@ def rollback(conn: psycopg.Connection, settings: Settings) -> Bundle:
         raise ValueError("no previous bundle to roll back to")
     p = row[0]["previous"]
     return activate(conn, settings, Bundle(p["embedding_version"], p["ltr_model"], p["encoder"]))
+
+
+SHADOW_KEY = "shadow_bundle"
+
+
+def set_shadow(conn: psycopg.Connection, settings: Settings, b: Bundle, sample_rate: float) -> None:
+    """Score a share of live requests on bundle `b` too (off the request path, logged only)."""
+    if not 0.0 < sample_rate <= 1.0:
+        raise ValueError("sample_rate must be in (0, 1]")
+    validate(conn, settings, b)
+    conn.execute(
+        "INSERT INTO build_meta (key, value) VALUES (%s, %s) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        [SHADOW_KEY, Jsonb({**b.as_dict(), "sample_rate": sample_rate})],
+    )
+
+
+def stop_shadow(conn: psycopg.Connection) -> None:
+    conn.execute(
+        "INSERT INTO build_meta (key, value) VALUES (%s, %s) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        [SHADOW_KEY, Jsonb({"sample_rate": 0.0})],
+    )
+
+
+def shadow(conn: psycopg.Connection, settings: Settings) -> tuple[Bundle, float] | None:
+    row = conn.execute("SELECT value FROM build_meta WHERE key = %s", [SHADOW_KEY]).fetchone()
+    if not row or not row[0].get("sample_rate"):
+        return None
+    v = row[0]
+    return Bundle(v["embedding_version"], v["ltr_model"], v["encoder"]), float(v["sample_rate"])

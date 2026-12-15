@@ -1,0 +1,122 @@
+{
+ "generated_at": "2026-12-15T15:16:39+00:00",
+ "environment": {
+  "generated_at": "2026-12-15T15:14:54+00:00",
+  "git_commit": "39881cae77fa66eca7f759f6fbc59a5587dddd4d",
+  "git_dirty": true,
+  "hardware": {
+   "platform": "Windows-11-10.0.26200-SP0",
+   "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+   "cpu_count": 8,
+   "note": "latency measured client-side, Postgres in local Docker; not production"
+  },
+  "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "ingest": {
+   "subset": {
+    "seed": 42,
+    "size": 150000,
+    "n_eval_queries": 2000,
+    "n_train_queries": 2500,
+    "n_valid_queries": 500,
+    "n_golden_queries": 200
+   },
+   "checksums": {
+    "shopping_queries_dataset_examples.parquet": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+    "shopping_queries_dataset_products.parquet": "25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265"
+   },
+   "n_products": 150000,
+   "dataset_commit": "7916cdf6ab75a462e77f20ab40428a10923998d5",
+   "n_eval_queries": 2000,
+   "n_train_queries": 2500,
+   "n_valid_queries": 500,
+   "n_golden_queries": 200,
+   "n_required_products": 95060
+  },
+  "index": {
+   "build_id": "81a8817fc63447fe81bc6344194d1663",
+   "built_at": "2026-12-14T13:00:09+00:00",
+   "n_brands": 4940,
+   "n_products": 150000,
+   "n_lexicon_terms": 40593
+  }
+ },
+ "threads": 4,
+ "poll_s": 5.0,
+ "bundles": {
+  "old": {
+   "embedding_version": "minilm-l6-1110a243-t1",
+   "ltr_model": "ltr-31b1e6de6efa",
+   "encoder": "minilm-l6"
+  },
+  "new": {
+   "embedding_version": "ft-clicks-de5bcc42-t1",
+   "ltr_model": "ltr-966bdbc908c1",
+   "encoder": "ft-clicks"
+  }
+ },
+ "phases": [
+  {
+   "name": "A",
+   "requests": 274,
+   "errors": 0,
+   "old": 274,
+   "new": 0,
+   "degraded": 0,
+   "p50_ms": 357.4,
+   "p95_ms": 538.7,
+   "p99_ms": 584.9
+  },
+  {
+   "name": "A + shadow",
+   "requests": 199,
+   "errors": 0,
+   "old": 199,
+   "new": 0,
+   "degraded": 0,
+   "p50_ms": 516.7,
+   "p95_ms": 719.9,
+   "p99_ms": 849.0
+  },
+  {
+   "name": "B (switched)",
+   "requests": 234,
+   "errors": 0,
+   "old": 8,
+   "new": 226,
+   "degraded": 1,
+   "p50_ms": 414.5,
+   "p95_ms": 610.8,
+   "p99_ms": 718.6
+  },
+  {
+   "name": "A (rolled back)",
+   "requests": 174,
+   "errors": 0,
+   "old": 145,
+   "new": 29,
+   "degraded": 2,
+   "p50_ms": 561.7,
+   "p95_ms": 829.2,
+   "p99_ms": 1134.8
+  }
+ ],
+ "totals": {
+  "requests": 881,
+  "errors": 0,
+  "non_200": 0,
+  "mixed": 0,
+  "degraded": 3,
+  "fallbacks": {
+   "reranker_timeout": 3
+  }
+ },
+ "switch": {
+  "to_new_s": 1.76,
+  "to_old_s": 3.64
+ },
+ "shadow": {
+  "sample_rate": 0.25,
+  "records": 88,
+  "mean_overlap_at_10": 0.678
+ }
+}

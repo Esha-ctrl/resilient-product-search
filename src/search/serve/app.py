@@ -12,8 +12,9 @@ import logging
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated
 
 import psycopg
@@ -77,6 +78,8 @@ class Live:
     comps: Components
     load_problems: list[str]
     index_build_id: str | None
+    shadow: Components | None = None  # candidate bundle scored off the request path
+    shadow_rate: float = 0.0
 
     def versions(self) -> dict:
         """Everything a result depends on besides the query and the search settings."""
@@ -100,6 +103,9 @@ class AppState:
         self.cache = ResponseCache(settings.resilience.cache_entries)
         self.request_log = RequestLog(settings.serve.request_log_path)
         self.last_reload_error: str | None = None
+        self.shadow_log = RequestLog(settings.serve.shadow_log_path)
+        self.shadow_slots = threading.BoundedSemaphore(settings.serve.shadow_max_in_flight)
+        self.shadow_dropped = 0
 
     def versions(self) -> dict:
         return self.live.versions()
@@ -138,22 +144,99 @@ class AppState:
         before the swap; one reference assignment makes it visible to new requests. A bundle
         that loads worse than the current one is not switched to (degrade, don't fail).
         Returns True if a switch happened."""
+        live = self.live
+        switched = False
         with connect(self.settings, autocommit=True) as conn:
             target = bundles.current(conn, self.settings)
-            if target == self.live.comps.bundle:
-                return False
-            new = self._load(conn, target)
-        if not set(new.load_problems) <= set(self.live.load_problems):
-            self.last_reload_error = (
-                f"bundle {target} loaded with problems {new.load_problems}; "
-                f"keeping {self.live.comps.bundle}"
+            new = live
+            if target != live.comps.bundle:
+                candidate = self._load(conn, target)
+                if set(candidate.load_problems) <= set(live.load_problems):
+                    new, switched = candidate, True
+                    self.last_reload_error = None
+                    log.info("serving bundle switched: %s -> %s", live.comps.bundle, target)
+                else:
+                    self.last_reload_error = (
+                        f"bundle {target} loaded with problems {candidate.load_problems}; "
+                        f"keeping {live.comps.bundle}"
+                    )
+                    log.error(self.last_reload_error)
+            want = bundles.shadow(conn, self.settings)
+            want_bundle, rate = want if want else (None, 0.0)
+            if want_bundle == new.comps.bundle:  # already live: nothing to compare
+                want_bundle, rate = None, 0.0
+            have = live.shadow.bundle if live.shadow else None
+            if want_bundle != have or rate != live.shadow_rate:
+                shadow = None
+                if want_bundle is not None:
+                    loaded = self._load(conn, want_bundle)
+                    if {"vector_unavailable", "ltr_model_unavailable"} & set(loaded.load_problems):
+                        log.error("shadow bundle %s failed to load; no shadow", want_bundle)
+                        rate = 0.0
+                    else:
+                        shadow = loaded.comps
+                new = replace(new, shadow=shadow, shadow_rate=rate if shadow else 0.0)
+            elif new is not live:
+                new = replace(new, shadow=live.shadow, shadow_rate=live.shadow_rate)
+        if new is not live:
+            self.live = new
+        return switched
+
+    def maybe_shadow(self, live: Live, request_id: str, run_args: dict, served: list) -> None:
+        """Score this request on the shadow bundle too, in the background; never blocks or
+        fails the request. Sampling is a deterministic function of the request id."""
+        if live.shadow is None or int(request_id[:8], 16) / 2**32 >= live.shadow_rate:
+            return
+        if not self.shadow_slots.acquire(blocking=False):
+            self.shadow_dropped += 1
+            return
+        _SHADOW_POOL.submit(self._shadow_run, live, request_id, run_args, served)
+
+    def _shadow_run(self, live: Live, request_id: str, run_args: dict, served: list) -> None:
+        try:
+            t0 = time.perf_counter()
+            sh = live.shadow
+            with ExitStack() as stack:
+                conn = stack.enter_context(connect(self.settings, autocommit=True))
+                vec_conn = stack.enter_context(connect(self.settings, autocommit=True))
+                a = run_args
+                res = run_pipeline(
+                    conn,
+                    vec_conn,
+                    sh,
+                    a["query"],
+                    a["p"],
+                    a["k"],
+                    brand=a["brand"],
+                    colour=a["colour"],
+                )
+            live_ids = [pid for pid, _ in served]
+            shadow_ids = [pid for pid, _ in res.ordered]
+            top = min(10, len(live_ids), len(shadow_ids)) or 1
+            self.shadow_log.write(
+                {
+                    "request_id": request_id,
+                    "ts": now_iso(),
+                    "query": run_args["query"],
+                    "live": {**live.versions(), "results": live_ids},
+                    "shadow": {
+                        "embedding_version": sh.emb["version"] if sh.emb else None,
+                        "ltr_model": sh.ltr.version if sh.ltr else None,
+                        "results": shadow_ids,
+                        "ranker": res.ranker,
+                        "fallbacks": res.fallbacks,
+                        "ms": round((time.perf_counter() - t0) * 1000, 3),
+                    },
+                    "overlap_at_10": len(set(live_ids[:10]) & set(shadow_ids[:10])) / top,
+                }
             )
-            log.error(self.last_reload_error)
-            return False
-        old, self.live = self.live.comps.bundle, new
-        self.last_reload_error = None
-        log.info("serving bundle switched: %s -> %s", old, target)
-        return True
+        except Exception:
+            log.exception("shadow scoring failed (live traffic unaffected)")
+        finally:
+            self.shadow_slots.release()
+
+
+_SHADOW_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="shadow")
 
 
 def _poll_loop(state: AppState, stop: threading.Event, every_s: float) -> None:
@@ -347,4 +430,10 @@ def search(
     )
     if not result.fallbacks:  # only healthy pipeline results become the "last good" answer
         state.cache.put(cache_key, response)
+        state.maybe_shadow(
+            live,
+            request_id,
+            {"query": q, "p": p, "k": k, "brand": brand, "colour": color},
+            result.ordered,
+        )
     return logged(200, response)

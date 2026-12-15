@@ -8,9 +8,7 @@ trust_remote_code=False. Parity: ONNX outputs (with the project's pooling) must 
 sentence-transformers reference within 1e-4, or the export fails.
 """
 
-import hashlib
 import json
-import shutil
 
 import numpy as np
 import torch
@@ -20,10 +18,10 @@ from sentence_transformers import SentenceTransformer
 from transformers import AutoModel, AutoModelForSequenceClassification
 
 from search.config import ModelSpec, get_settings
+from search.embed.export import export
 from search.embed.onnx_models import BiEncoder, CrossEncoder
 
 ALLOW = ["*.json", "*.txt", "model.safetensors", "1_Pooling/*"]
-NAMES = ["input_ids", "attention_mask", "token_type_ids"]
 SAMPLE = [
     "wireless mouse for laptop",
     "Logitech M185 Wireless Mouse, 2.4GHz with USB Mini Receiver. Brand: Logitech",
@@ -39,42 +37,6 @@ def download(spec: ModelSpec, hf_dir) -> str:
         allow_patterns=ALLOW,
     )
     return path
-
-
-class _Wrap(torch.nn.Module):
-    def __init__(self, model, attr: str) -> None:
-        super().__init__()
-        self.model, self.attr = model, attr
-
-    def forward(self, input_ids, attention_mask, token_type_ids):
-        out = self.model(
-            input_ids=input_ids, attention_mask=attention_mask, token_type_ids=token_type_ids
-        )
-        return getattr(out, self.attr)
-
-
-def export(model, attr: str, out_dir, src_dir, spec: ModelSpec, output: str) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    ids = torch.ones((2, 8), dtype=torch.long)
-    torch.onnx.export(
-        _Wrap(model.eval(), attr),
-        (ids, ids, torch.zeros_like(ids)),
-        str(out_dir / "model.onnx"),
-        dynamo=False,
-        input_names=NAMES,
-        output_names=[output],
-        opset_version=17,
-        dynamic_axes={n: {0: "batch", 1: "seq"} for n in [*NAMES, output]},
-    )
-    shutil.copy(src_dir + "/tokenizer.json", out_dir / "tokenizer.json")
-    files = ["model.onnx", "tokenizer.json"]
-    manifest = {
-        "repo": spec.repo,
-        "revision": spec.revision,
-        "exported_with": {"torch": torch.__version__},
-        "sha256": {f: hashlib.sha256((out_dir / f).read_bytes()).hexdigest() for f in files},
-    }
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", "utf-8")
 
 
 if __name__ == "__main__":

@@ -146,3 +146,21 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
   (`UnicodeEncodeError`). The written files were complete.
 - **Fix:** jobs write reports as UTF-8 files and print only the file path. Results are
   checked from the files, and the job's own exit code is always inspected (case 14).
+
+## 18. LTR timeouts under concurrent load
+- **Symptom:** during the swap demo (`reports/phase5_swap/`) a few responses carried
+  `reranker_timeout` and were served in fused order.
+- **Root cause:** four concurrent clients plus shadow scoring share one 8-core laptop; LTR
+  feature queries and scoring then occasionally exceed the 500 ms budget.
+- **Behaviour:** correct: the request is cancelled and degrades instead of failing, and the
+  circuit breaker would open if it persisted. Watch the fallback rate (observability); raise
+  `resilience.ltr_timeout_ms` or scale out if the rate grows. Shadow scoring visibly raises
+  latency on shared CPU, so keep its sample rate low and its duration short.
+
+## 19. Swap demo reported "mixed-version" responses that were fallbacks
+- **Symptom:** the first demo run counted 4 responses as serving mixed versions.
+- **Root cause:** the check required the exact (LTR model, embedding version) pair; responses
+  that fell back after an LTR timeout correctly report no LTR model, so they matched neither
+  bundle. The request log showed all 4 were `reranker_timeout` responses from the old bundle.
+- **Fix:** a response belongs to a bundle when its embedding version matches and its LTR model
+  is that bundle's or absent; degraded responses are counted in their own column.

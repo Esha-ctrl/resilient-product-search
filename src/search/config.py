@@ -94,6 +94,9 @@ class ServeConfig(BaseModel):
     request_log_path: Path | None = ROOT / "data" / "logs" / "requests.jsonl"
     # How often the API checks the serving-bundle pointer (src/search/bundle.py); 0 disables.
     bundle_poll_s: float = 5.0
+    # Shadow scoring of a candidate bundle (src/search/bundle.py): comparisons are logged here.
+    shadow_log_path: Path | None = ROOT / "data" / "logs" / "shadow.jsonl"
+    shadow_max_in_flight: int = 4  # beyond this, shadow work is dropped, never queued
 
 
 class ModelSpec(BaseModel):

@@ -287,3 +287,45 @@ def test_live_bundle_validation_activate_and_rollback(tmp_path):
             assert (tmp_path / "ACTIVE").read_text(encoding="utf-8").strip() == cur.ltr_model
         finally:
             conn.rollback()
+
+
+@pytest.mark.integration
+def test_live_dual_write_updates_every_version():
+    """A product changed during a backfill is re-embedded for every version being built or
+    served (phase 5). One transaction, always rolled back."""
+    import numpy as np
+
+    from search.config import get_settings
+    from search.db import connect
+    from search.embed.onnx_models import BiEncoder, doc_text
+    from search.index import vectors
+
+    s = get_settings()
+    with connect(s) as conn:
+        try:
+            versions = vectors.writable_versions(conn)
+            if not versions:
+                pytest.skip("no embedding version")
+            pid = conn.execute("SELECT min(product_id) FROM products").fetchone()[0]
+            conn.execute(
+                "UPDATE products SET title = 'Dual write test kettle' WHERE product_id = %s",
+                [pid],
+            )
+            written = vectors.upsert_embeddings(conn, s, [pid])
+            assert written == {v[0]: 1 for v in versions}
+            row = conn.execute(
+                "SELECT title, brand, color, bullet_point FROM products WHERE product_id = %s",
+                [pid],
+            ).fetchone()
+            for version, table, repo, revision in versions:
+                enc = BiEncoder(
+                    vectors.encoder_dir_for(s, repo, revision), s.embed.doc_max_tokens, 1
+                )
+                want = enc.encode([doc_text(*row)])[0]
+                stored = conn.execute(
+                    f"SELECT embedding::text FROM {table} WHERE product_id = %s", [pid]
+                ).fetchone()[0]
+                got = np.array([float(x) for x in stored.strip("[]").split(",")])
+                assert float(got @ want) > 0.999, version  # halfvec rounding only
+        finally:
+            conn.rollback()

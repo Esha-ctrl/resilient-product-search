@@ -67,6 +67,7 @@ def swap_client(monkeypatch):
     monkeypatch.setattr(app_module, "load_components", fake_load_components)
     monkeypatch.setattr(app_module, "run_pipeline", fake_pipeline)
     monkeypatch.setattr(app_module.bundles, "current", lambda conn, s: pointer["bundle"])
+    monkeypatch.setattr(app_module.bundles, "shadow", lambda conn, s: pointer.get("shadow"))
     monkeypatch.setattr(get_settings().serve, "bundle_poll_s", 0.02)
     with TestClient(app_module.app) as client:
         yield client, pointer
@@ -128,3 +129,29 @@ def test_bundle_that_loads_badly_is_not_switched_to(swap_client):
     pointer["bundle"] = B
     assert state.poll_bundle() is True
     assert state.last_reload_error is None
+
+
+def wait_for(cond, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def test_shadow_scores_requests_off_the_request_path(swap_client, tmp_path):
+    from search.serve.request_log import read
+
+    client, pointer = swap_client
+    state = client.app.state.search
+    pointer["shadow"] = (B, 1.0)
+    wait_for(lambda: state.live.shadow is not None)
+    for _ in range(5):
+        body = client.get("/search", params={"q": "red shoe"}).json()
+        assert body["model_version"] == "ltr-a"  # responses come from the live bundle only
+    shadow_log = tmp_path / "shadow.jsonl"
+    wait_for(lambda: shadow_log.exists() and len(read(shadow_log)) == 5)
+    rec = read(shadow_log)[0]
+    assert rec["live"]["ltr_model"] == "ltr-a" and rec["shadow"]["ltr_model"] == "ltr-b"
+    assert rec["overlap_at_10"] == 0.0  # the stub returns a different product per bundle
+    pointer["bundle"] = B  # the candidate goes live: nothing left to shadow
+    wait_for(lambda: state.live.comps.bundle == B and state.live.shadow is None)

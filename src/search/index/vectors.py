@@ -40,6 +40,21 @@ CREATE TABLE IF NOT EXISTS embedding_versions (
 """
 
 
+def settings_for_encoder(settings: Settings, encoder: str) -> Settings:
+    """Settings whose bi-encoder is the exported model in onnx_dir/<encoder>, identified by its
+    manifest (repo + revision), so the embedding version name follows the exact weights."""
+    import json
+
+    from search.config import ModelSpec
+
+    manifest = json.loads((settings.embed.onnx_dir / encoder / "manifest.json").read_text("utf-8"))
+    s = settings.model_copy(deep=True)
+    s.embed.bi_encoder = ModelSpec(
+        repo=manifest["repo"], revision=manifest["revision"], name=encoder
+    )
+    return s
+
+
 def table_name(version: str) -> str:
     return "emb_" + re.sub(r"[^a-z0-9]+", "_", version.lower())
 
@@ -87,16 +102,87 @@ def backfill(
         vecs = encoder.encode(
             [doc_text(t, b, c, bp) for _, t, b, c, bp in rows], settings.embed.batch_size
         )
+        # Stage, then insert without overwriting: a product re-embedded by a concurrent
+        # dual-write (upsert_embeddings) already holds the embedding of its newest text.
         with conn.transaction(), conn.cursor() as cur:
-            copy = sql.SQL("COPY {t} (product_id, embedding) FROM STDIN").format(
-                t=sql.Identifier(table)
+            cur.execute(
+                sql.SQL(
+                    "CREATE TEMP TABLE IF NOT EXISTS emb_stage "
+                    "(product_id text, embedding halfvec({d})) ON COMMIT DELETE ROWS"
+                ).format(d=sql.Literal(settings.embed.dims))
             )
-            with cur.copy(copy) as cp:
+            with cur.copy("COPY emb_stage (product_id, embedding) FROM STDIN") as cp:
                 for (pid, *_), v in zip(rows, vecs, strict=True):
                     cp.write_row((pid, vec_literal(v)))
+            cur.execute(
+                sql.SQL(
+                    "INSERT INTO {t} (product_id, embedding) SELECT product_id, embedding "
+                    "FROM emb_stage ON CONFLICT (product_id) DO NOTHING"
+                ).format(t=sql.Identifier(table))
+            )
         total += len(rows)
         log.info("embedded %d products (%.0f/s)", total, total / (time.perf_counter() - t0))
     return total
+
+
+def writable_versions(conn: psycopg.Connection) -> list[tuple[str, str, str, str]]:
+    """(version, table, model_repo, model_revision) of every version being built or served."""
+    return conn.execute(
+        "SELECT version, table_name, model_repo, model_revision FROM embedding_versions "
+        "WHERE status IN ('building', 'ready') ORDER BY version"
+    ).fetchall()
+
+
+def encoder_dir_for(settings: Settings, repo: str, revision: str) -> Path:
+    """The exported encoder whose manifest names this model (repo + revision)."""
+    import json
+
+    for d in sorted(settings.embed.onnx_dir.iterdir()):
+        m = d / "manifest.json"
+        if m.exists():
+            manifest = json.loads(m.read_text(encoding="utf-8"))
+            if (manifest["repo"], manifest["revision"]) == (repo, revision):
+                return d
+    raise FileNotFoundError(f"no exported encoder for {repo}@{revision[:8]}")
+
+
+def upsert_embeddings(
+    conn: psycopg.Connection,
+    settings: Settings,
+    product_ids: list[str],
+    encoders: dict[str, BiEncoder] | None = None,
+) -> dict[str, int]:
+    """Dual-write: (re-)embed these products for every version being built or served, so a
+    product added or changed during a backfill is current in the old and the new version.
+    Call it from every path that writes product text. Returns rows written per version."""
+    encoders = dict(encoders or {})
+    rows = conn.execute(
+        "SELECT product_id, title, brand, color, bullet_point FROM products "
+        "WHERE product_id = ANY(%s) ORDER BY product_id",
+        [product_ids],
+    ).fetchall()
+    if not rows:
+        return {}
+    texts = [doc_text(t, b, c, bp) for _, t, b, c, bp in rows]
+    written: dict[str, int] = {}
+    for version, table, repo, revision in writable_versions(conn):
+        if version not in encoders:
+            encoders[version] = BiEncoder(
+                encoder_dir_for(settings, repo, revision),
+                settings.embed.doc_max_tokens,
+                settings.embed.batch_threads,
+            )
+        vecs = encoders[version].encode(texts, settings.embed.batch_size)
+        with conn.transaction(), conn.cursor() as cur:
+            cur.executemany(
+                sql.SQL(
+                    "INSERT INTO {t} (product_id, embedding) VALUES (%s, %s::halfvec) "
+                    "ON CONFLICT (product_id) DO UPDATE SET embedding = EXCLUDED.embedding"
+                ).format(t=sql.Identifier(table)),
+                [(pid, vec_literal(v)) for (pid, *_), v in zip(rows, vecs, strict=True)],
+            )
+        written[version] = len(rows)
+    return written
 
 
 def build_hnsw(conn: psycopg.Connection, settings: Settings) -> dict:

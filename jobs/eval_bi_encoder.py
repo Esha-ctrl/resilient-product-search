@@ -6,6 +6,8 @@ of the per-query difference against the off-the-shelf model. Queries encoded wit
 query_max_tokens, products with doc_max_tokens (as served).
 
 Usage: uv run --group embed python -u jobs/eval_bi_encoder.py
+  --add          evaluate only models missing from summary.json and append them
+  --render-only  re-render report.md from summary.json
 """
 
 import json
@@ -30,6 +32,7 @@ ORDER = [
     ("clicks (no IPW), full fine-tune", "bi-clicks-noipw-full-3000"),
     ("labels, bottom 3 layers frozen", "bi-labels-freeze-3000"),
     ("labels, LoRA (r=8, q/k/v)", "bi-labels-lora-3000"),
+    ("labels, full fine-tune (sentence-transformers)", "bi-labels-full-st-3000"),
 ]
 
 
@@ -52,6 +55,11 @@ PAIRED = (
     ),
     ("freeze minus full (labels)", "labels, bottom 3 layers frozen", "labels, full fine-tune"),
     ("LoRA minus full (labels)", "labels, LoRA (r=8, q/k/v)", "labels, full fine-tune"),
+    (
+        "sentence-transformers minus own loop (labels, full)",
+        "labels, full fine-tune (sentence-transformers)",
+        "labels, full fine-tune",
+    ),
 )
 
 
@@ -141,7 +149,15 @@ if __name__ == "__main__":
     k, gains = s.eval.ndcg_k, s.eval.gains
     pos = {p: i for i, p in enumerate(ids)}
     results, base = [], None
+    out = s.eval.reports_dir / "phase4_finetune"
+    if "--add" in sys.argv:
+        prev = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+        results = prev["models"]
+        base = results[0]["per_query_ndcg"]  # off-the-shelf
+    done = {r["name"] for r in results}
     for name, run in ORDER:
+        if name in done:
+            continue
         path = (
             s.embed.hf_dir / "all-MiniLM-L6-v2"
             if run is None
@@ -204,7 +220,6 @@ if __name__ == "__main__":
         "eval_peak_rss_mb": peak_rss_mb(),
         "models": results,
     }
-    out = s.eval.reports_dir / "phase4_finetune"
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", "utf-8")
     (out / "report.md").write_text(render(summary), "utf-8")

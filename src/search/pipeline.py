@@ -27,6 +27,7 @@ import psycopg
 from search.bundle import Bundle
 from search.config import Settings
 from search.embed.onnx_models import BiEncoder, CrossEncoder, ce_text
+from search.observability.tracing import bind, span
 from search.query.parse import ParsedQuery, QueryParser
 from search.rank.ltr import LtrModel
 from search.resilience import CircuitBreaker
@@ -144,21 +145,24 @@ def run(
 
     def vector_branch() -> tuple[np.ndarray, list[bm25.Hit]]:
         t = time.perf_counter()
-        qvec = comps.bi_encoder.encode([query])[0]
+        with span("encode"):
+            qvec = comps.bi_encoder.encode([query])[0]
         timings["encode"] = _ms(t)
         t = time.perf_counter()
-        hits = vector.search(
-            vec_conn, comps.emb["table"], qvec, e.vector_k, ef_search=e.hnsw_ef_search
-        )
+        with span("vector", table=comps.emb["table"], ef_search=e.hnsw_ef_search):
+            hits = vector.search(
+                vec_conn, comps.emb["table"], qvec, e.vector_k, ef_search=e.hnsw_ef_search
+            )
         timings["vector"] = _ms(t)
         return qvec, hits
 
     t_all = time.perf_counter()
     qvec, vec_hits = None, []
-    fut = _POOL.submit(vector_branch) if use_vector else None
+    fut = _POOL.submit(bind(vector_branch)) if use_vector else None
     t = time.perf_counter()
     try:
-        bm25_hits = bm25.search(conn, p.text, depth, s.search, brand=brand, colour=colour)
+        with span("bm25", k=depth):
+            bm25_hits = bm25.search(conn, p.text, depth, s.search, brand=brand, colour=colour)
     finally:
         timings["bm25"] = _ms(t)
     if fut is not None:
@@ -202,14 +206,15 @@ def run(
             cands = [pid for pid, _ in ordered]
 
             def ltr_stage() -> tuple[dict[str, float], list[tuple[str, float]]]:
-                cos = (
-                    vector.cosine_for(conn, comps.emb["table"], qvec, cands)
-                    if ltr.needs_cosine
-                    else {}
-                )
-                return cos, ltr.rank(conn, p, cands, s.search, cos or None)
+                with span("ltr", model=ltr.version, candidates=len(cands)):
+                    cos = (
+                        vector.cosine_for(conn, comps.emb["table"], qvec, cands)
+                        if ltr.needs_cosine
+                        else {}
+                    )
+                    return cos, ltr.rank(conn, p, cands, s.search, cos or None)
 
-            fut = _POOL.submit(ltr_stage)
+            fut = _POOL.submit(bind(ltr_stage))
             try:
                 cosine, ordered = fut.result(timeout=s.resilience.ltr_timeout_ms / 1000)
                 ranker = "ltr"
@@ -237,7 +242,12 @@ def run(
             try:
                 ids = [pid for pid, _ in ordered[:ce_depth]]
                 texts = ce_texts(conn, ids)
-                fut = _POOL.submit(comps.cross_encoder.score, query, texts, 32)
+
+                def ce_stage():
+                    with span("cross_encoder", depth=ce_depth):
+                        return comps.cross_encoder.score(query, texts, 32)
+
+                fut = _POOL.submit(bind(ce_stage))
                 scores = fut.result(timeout=e.ce_timeout_ms / 1000)
                 ordered = ce_reorder(ordered, dict(zip(ids, scores, strict=True)), ce_depth)
                 ranker = f"{ranker}+ce{ce_depth}"

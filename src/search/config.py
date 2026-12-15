@@ -97,6 +97,8 @@ class ServeConfig(BaseModel):
     # Shadow scoring of a candidate bundle (src/search/bundle.py): comparisons are logged here.
     shadow_log_path: Path | None = ROOT / "data" / "logs" / "shadow.jsonl"
     shadow_max_in_flight: int = 4  # beyond this, shadow work is dropped, never queued
+    # OpenTelemetry spans, one JSON line each (src/search/observability/tracing.py); None: off.
+    trace_log_path: Path | None = ROOT / "data" / "logs" / "traces.jsonl"
 
 
 class ModelSpec(BaseModel):

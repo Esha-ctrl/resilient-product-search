@@ -19,13 +19,15 @@ from typing import Annotated
 
 import psycopg
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from search import bundle as bundles
 from search.bundle import Bundle
 from search.config import Settings, get_settings
 from search.db import connect
+from search.observability import metrics, tracing
+from search.observability.tracing import span
 from search.pipeline import Components, load_components
 from search.pipeline import run as run_pipeline
 from search.query.parse import QueryParser
@@ -136,6 +138,7 @@ class AppState:
         try:
             with connect(self.settings, autocommit=True) as conn:
                 self.live = self._load(conn, None)
+                metrics.set_bundle(self.live.comps.bundle)
         except psycopg.Error:
             log.exception("could not load parser resources; spelling and brands disabled")
 
@@ -180,6 +183,7 @@ class AppState:
                 new = replace(new, shadow=live.shadow, shadow_rate=live.shadow_rate)
         if new is not live:
             self.live = new
+            metrics.set_bundle(new.comps.bundle)
         return switched
 
     def maybe_shadow(self, live: Live, request_id: str, run_args: dict, served: list) -> None:
@@ -189,6 +193,7 @@ class AppState:
             return
         if not self.shadow_slots.acquire(blocking=False):
             self.shadow_dropped += 1
+            metrics.SHADOW_DROPPED.inc()
             return
         _SHADOW_POOL.submit(self._shadow_run, live, request_id, run_args, served)
 
@@ -250,6 +255,7 @@ def _poll_loop(state: AppState, stop: threading.Event, every_s: float) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state = AppState(get_settings())
+    tracing.setup(state.settings.serve.trace_log_path)
     state.load()
     app.state.search = state
     stop = threading.Event()
@@ -264,6 +270,7 @@ async def lifespan(app: FastAPI):
     stop.set()
     if poller is not None:
         poller.join(timeout=5)
+    tracing.shutdown()
 
 
 app = FastAPI(title="Resilient Product Search", version="0.3.0", lifespan=lifespan)
@@ -278,6 +285,12 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/metrics")
+def prometheus_metrics() -> Response:
+    body, content_type = metrics.exposition()
+    return Response(body, media_type=content_type)
+
+
 @app.get("/search", response_model=SearchResponse)
 def search(
     state: Annotated[AppState, Depends(get_state)],
@@ -286,6 +299,24 @@ def search(
     brand: Annotated[str | None, Query(max_length=100)] = None,
     color: Annotated[str | None, Query(max_length=50)] = None,
     explain: bool = False,
+):
+    with span("search", k=k or 0, filtered=bool(brand or color)) as root:
+        response = _search(state, q, k, brand, color, explain)
+        body = response if isinstance(response, SearchResponse) else None
+        if body is not None:
+            root.set_attribute("ranker", body.ranker)
+            root.set_attribute("degraded", body.degraded)
+            root.set_attribute("request_id", body.request_id)
+        return response
+
+
+def _search(
+    state: AppState,
+    q: str,
+    k: int | None,
+    brand: str | None,
+    color: str | None,
+    explain: bool,
 ):
     s = state.settings.search
     live = state.live  # one snapshot for the whole request (bundle switches are atomic)
@@ -296,9 +327,12 @@ def search(
     params = {"q": q, "k": k, "brand": brand, "color": color, "explain": explain}
 
     def logged(status: int, body: "SearchResponse"):
+        metrics.observe(status, body.timings_ms, body.fallbacks, len(body.results))
+        metrics.set_breakers(live.comps.breakers)
         state.request_log.write(
             {
                 "request_id": request_id,
+                "trace_id": tracing.current_trace_id(),
                 "ts": received_at,
                 "query": q,
                 "params": params,
@@ -318,7 +352,8 @@ def search(
 
     fallbacks = list(live.load_problems)
     t0 = time.perf_counter()
-    p = comps.parser.parse(q)
+    with span("parse"):
+        p = comps.parser.parse(q)
     parse_ms = round((time.perf_counter() - t0) * 1000, 3)
     parsed = ParsedOut(
         tokens=p.tokens,
@@ -382,11 +417,12 @@ def search(
                     log.exception("second connection failed; vector branch disabled")
             result = run_pipeline(conn, vec_conn, comps, q, p, k, brand=brand, colour=color)
             t_fetch = time.perf_counter()
-            rows = conn.execute(
-                "SELECT product_id, title, brand, color, bullet_point, description "
-                "FROM products WHERE product_id = ANY(%s)",
-                [[pid for pid, _ in result.ordered]],
-            ).fetchall()
+            with span("fetch", n=len(result.ordered)):
+                rows = conn.execute(
+                    "SELECT product_id, title, brand, color, bullet_point, description "
+                    "FROM products WHERE product_id = ANY(%s)",
+                    [[pid for pid, _ in result.ordered]],
+                ).fetchall()
             result.timings_ms["fetch"] = round((time.perf_counter() - t_fetch) * 1000, 3)
     except psycopg.Error:
         log.exception("search backend failed")

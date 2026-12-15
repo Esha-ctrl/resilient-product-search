@@ -4,7 +4,7 @@
 - Phase: 5
 
 Measured results live in generated files; this ADR links to them and does not repeat numbers:
-`reports/phase5_swap/`.
+`reports/phase5_swap/`, `reports/phase5_observability/`.
 
 ## Context
 
@@ -76,6 +76,28 @@ Identity of own models: an exported fine-tuned encoder is named by the sha256 of
 (repo `local/<run>`), so the embedding version, encoder manifest and bundle check all refer to
 the exact checkpoint.
 
+### Observability
+
+- **Metrics: Prometheus** (`src/search/observability/metrics.py`, `GET /metrics`): requests by
+  status, a latency histogram per stage and for the whole request, fallbacks by type,
+  degraded and zero-result counts, circuit breaker state, the live serving bundle and dropped
+  shadow work. Percentiles and rates are computed in Prometheus, so the API keeps only
+  counters. Histograms rather than summaries, because summaries cannot be aggregated across
+  instances.
+- **Traces: OpenTelemetry**, one span per stage under a `search` root span, with the model,
+  table and candidate counts as attributes. Stages on worker threads are attached to the
+  request's span explicitly (thread pools do not inherit context). Spans are written as JSON
+  lines; the request log stores each request's `trace_id`, so a slow or wrong result leads
+  from the log to its stage timings. No trace backend (Jaeger, Tempo) is run: at one instance
+  the file answers the same questions, and an OTLP exporter can replace it without touching
+  the instrumentation.
+- **Dashboard: Grafana**, provisioned read-only from `dashboards/search.json`. The monitoring
+  services are an opt-in compose profile so the default stack and CI stay database-only.
+  Grafana's admin password is a generated, git-ignored secret file: an empty password
+  variable would silently fall back to Grafana's default password.
+- `jobs/observability_check.py` runs the API under load and records what Prometheus, Grafana
+  and the traces actually show.
+
 ## Consequences
 
 - Failures degrade instead of failing, each with a test per matrix row.
@@ -84,6 +106,8 @@ the exact checkpoint.
   `reports/phase5_swap/` measures errors, version consistency and switch delay under load.
 - Cost: each embedding version keeps its own table and HNSW index until retired (sizes in
   `docs/cost-model.md`); the switch takes effect within one poll interval plus load time.
+- Each stage's latency, every fallback and the serving bundle are visible on one dashboard,
+  and any request's trace can be found from its log line.
 - Not covered: multi-instance coordination (each API instance polls on its own, so instances
-  switch within one poll interval of each other), and a dashboard for these signals (phase 5
-  observability).
+  switch within one poll interval of each other); alerting rules; trace and log rotation
+  (the JSON-lines files grow until rotated or shipped to a backend).

@@ -164,3 +164,24 @@ Format: symptom → root cause → fix → regression test. Only real cases hit 
   bundle. The request log showed all 4 were `reranker_timeout` responses from the old bundle.
 - **Fix:** a response belongs to a bundle when its embedding version matches and its LTR model
   is that bundle's or absent; degraded responses are counted in their own column.
+
+## 20. Grafana would start with its default password
+- **Symptom (caught in review, before first start):** with `GF_SECURITY_ADMIN_PASSWORD` set
+  from an empty or missing variable, Grafana falls back to its default `admin` password.
+  Making the variable required instead broke `docker compose up` for the database-only stack
+  and CI, which do not run Grafana.
+- **Fix:** Grafana reads its password from a generated, git-ignored file
+  (`GF_SECURITY_ADMIN_PASSWORD__FILE`, compose secret `secrets/grafana_admin_password`);
+  compose checks the file only when Grafana starts.
+  Generate it once (never printed):
+  `uv run python -c "import pathlib, secrets; p = pathlib.Path('secrets'); p.mkdir(exist_ok=True); (p / 'grafana_admin_password').write_text(secrets.token_urlsafe(32))"`
+- **Regression check:** `jobs/observability_check.py` asserts in its report that anonymous
+  access and `admin/admin` both get HTTP 401.
+
+## 21. Dashboard error rate showed "no data" instead of 0
+- **Symptom:** with no failed requests the error-rate panel (and the observability report)
+  showed no value.
+- **Root cause:** a counter series exists only after its first increment, so
+  `sum(rate(search_requests_total{status=~"5.."}[1m]))` returns an empty result, and an empty
+  result divided by anything is still empty.
+- **Fix:** `(... or vector(0)) / ...`, so the rate is 0 when there are requests but no errors.

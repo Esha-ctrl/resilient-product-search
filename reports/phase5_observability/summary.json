@@ -1,0 +1,84 @@
+{
+ "generated_at": "2026-12-15T15:37:25+00:00",
+ "environment": {
+  "generated_at": "2026-12-15T15:35:57+00:00",
+  "git_commit": "55149cf7a3acbe29f8a811597793ba81eac71d99",
+  "git_dirty": true,
+  "hardware": {
+   "platform": "Windows-11-10.0.26200-SP0",
+   "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+   "cpu_count": 8,
+   "note": "latency measured client-side, Postgres in local Docker; not production"
+  },
+  "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "ingest": {
+   "subset": {
+    "seed": 42,
+    "size": 150000,
+    "n_eval_queries": 2000,
+    "n_train_queries": 2500,
+    "n_valid_queries": 500,
+    "n_golden_queries": 200
+   },
+   "checksums": {
+    "shopping_queries_dataset_examples.parquet": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+    "shopping_queries_dataset_products.parquet": "25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265"
+   },
+   "n_products": 150000,
+   "dataset_commit": "7916cdf6ab75a462e77f20ab40428a10923998d5",
+   "n_eval_queries": 2000,
+   "n_train_queries": 2500,
+   "n_valid_queries": 500,
+   "n_golden_queries": 200,
+   "n_required_products": 95060
+  },
+  "index": {
+   "build_id": "81a8817fc63447fe81bc6344194d1663",
+   "built_at": "2026-12-14T13:00:09+00:00",
+   "n_brands": 4940,
+   "n_products": 150000,
+   "n_lexicon_terms": 40593
+  }
+ },
+ "threads": 3,
+ "duration_s": 75.0,
+ "requests_sent": 684,
+ "prometheus": {
+  "target_health": "up",
+  "requests_total": 684,
+  "p50_total_s": 0.3263,
+  "p95_total_s": 0.4791,
+  "p99_total_s": 0.6339,
+  "p95_stage_s": {
+   "parse": 0.0048,
+   "encode": 0.0425,
+   "vector": 0.1478,
+   "bm25": 0.1834,
+   "ltr": 0.2948,
+   "fetch": 0.0801
+  },
+  "fallback_rate": {},
+  "error_rate": 0.0,
+  "bundle": "minilm-l6-1110a243-t1, ltr-31b1e6de6efa, minilm-l6"
+ },
+ "grafana": {
+  "dashboard": [
+   "Product search: overview"
+  ],
+  "anonymous_status": 401,
+  "default_password_status": 401
+ },
+ "traces": {
+  "requests_traced": 684,
+  "spans_per_stage": {
+   "bm25": 684,
+   "encode": 684,
+   "fetch": 684,
+   "ltr": 684,
+   "parse": 684,
+   "search": 684,
+   "vector": 684
+  },
+  "complete": 684
+ }
+}

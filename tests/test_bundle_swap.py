@@ -1,17 +1,21 @@
 """Zero-downtime serving-bundle switch in the API (phase 5). No database or models: the
 loader and the pipeline are stubbed so the test isolates the swap mechanism itself."""
 
+import json
 import threading
 import time
 
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from search.bundle import Bundle
 from search.config import get_settings
+from search.observability import tracing
 from search.pipeline import Components, Result
 from search.query.parse import QueryParser
 from search.serve import app as app_module
+from search.serve.request_log import read
 
 A = Bundle("emb-a", "ltr-a", "enc-a")
 B = Bundle("emb-b", "ltr-b", "enc-b")
@@ -155,3 +159,29 @@ def test_shadow_scores_requests_off_the_request_path(swap_client, tmp_path):
     assert rec["overlap_at_10"] == 0.0  # the stub returns a different product per bundle
     pointer["bundle"] = B  # the candidate goes live: nothing left to shadow
     wait_for(lambda: state.live.comps.bundle == B and state.live.shadow is None)
+
+
+def spans(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_api_exports_metrics_and_traces_each_request(swap_client):
+    client, _ = swap_client
+    s = get_settings().serve
+    before = REGISTRY.get_sample_value("search_requests_total", {"status": "200"}) or 0.0
+    r = client.get("/search", params={"q": "kettle"})
+    assert r.status_code == 200
+    body = client.get("/metrics").text
+    assert REGISTRY.get_sample_value("search_requests_total", {"status": "200"}) == before + 1
+    assert 'search_serving_bundle_info{embedding_version="emb-a",encoder="enc-a",' in body
+    assert 'search_stage_seconds_bucket{le="0.005",stage="total"}' in body
+
+    logged = read(s.request_log_path)[-1]
+    assert logged["request_id"] == r.json()["request_id"]
+    tracing.shutdown()  # flush the app's exporter (the app restarts tracing per lifespan)
+    trace = [x for x in spans(s.trace_log_path) if x["trace_id"] == logged["trace_id"]]
+    names = {x["name"] for x in trace}
+    assert {"search", "parse", "fetch"} <= names
+    root = next(x for x in trace if x["name"] == "search")
+    assert root["parent_id"] is None
+    assert root["attributes"]["request_id"] == logged["request_id"]

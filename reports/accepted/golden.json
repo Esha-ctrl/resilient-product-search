@@ -1,8 +1,9 @@
 {
-  "system": "ltr",
-  "model_version": "ltr-a5e0f89182d8",
+  "system": "hybrid_ltr",
+  "model_version": "ltr-31b1e6de6efa",
+  "embedding_version": "minilm-l6-1110a243-t1",
   "metric": "ndcg@10",
   "golden_queries": 200,
-  "rerank": 0.7179,
-  "full": 0.3943
+  "rerank": 0.7355,
+  "full": 0.449
 }

@@ -13,6 +13,11 @@ the request path, and every stage able to fail without taking search down.
 - **Latency is laptop latency.** Client, API and Postgres share one machine; compare numbers
   with each other, not with production.
 
+**Demo:** [`demo/index.html`](demo/index.html) is a single static page with the real
+responses of the running system for the golden test queries, recorded by
+[`jobs/build_demo.py`](jobs/build_demo.py): pick a query, see how it was parsed, ranked and
+timed, then pull the plug on vector search and see the same query answered by the fallback.
+
 ## Results at a glance
 
 **Search quality.** *Rerank*: rank only the products ESCI annotators labelled for each query
@@ -342,6 +347,7 @@ uv run python jobs/compare_bm25.py                       # reports/phase6_bm25/
 uv run python jobs/compare_tokenizers.py                 # reports/phase6_tokenizers/
 uv run --group embed python jobs/train_two_tower.py      # reports/phase6_two_tower/
 uv run python jobs/render_readme.py                      # refresh the tables in this README
+uv run python jobs/build_demo.py                         # record the demo page, demo/index.html
 ```
 
 Monitoring (optional): generate Grafana's admin password once (runbook case 20), then
@@ -404,7 +410,9 @@ CI also runs pip-audit, gitleaks and the golden-set NDCG@10 gate (`jobs/eval_gat
   (runbook case 23).
 - Traces and request logs are JSON lines on disk, not rotated; no alerting rules.
 - Trivy image scanning is not in CI (pip-audit and gitleaks are).
-- No public demo is hosted.
+- The demo is static: recorded responses for the golden test queries, not a live API, so
+  visitors choose among recorded queries rather than typing new ones. Queries whose text or
+  results contain profanity or sexual content are left out of it.
 
 ## Credits and licences
 

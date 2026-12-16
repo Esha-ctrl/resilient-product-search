@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" role="img" aria-labelledby="title desc">
+<title id="title">Latency vs quality: cross-encoder rerank depth</title>
+<desc id="desc">depth 0: p95 212 ms, NDCG@10 0.4498; depth 20: p95 474 ms, NDCG@10 0.4699; depth 50: p95 644 ms, NDCG@10 0.4850; depth 100: p95 1541 ms, NDCG@10 0.4911</desc>
+<style>
+  .bg { fill: none; }
+  .t1 { fill: #191919; } .t2 { fill: #666666; }
+  .grid { stroke: #e4e4e0; stroke-width: 1; }
+  .axis { stroke: #b5b5b0; stroke-width: 1; }
+  .line { stroke: #257de0; stroke-width: 2; fill: none; }
+  .dot { fill: #257de0; stroke: #ffffff; stroke-width: 2; }
+  .dot.sel { fill: #ffffff; stroke: #257de0; stroke-width: 3; }
+  @media (prefers-color-scheme: dark) {
+    .t1 { fill: #efefef; } .t2 { fill: #9c9c9c; }
+    .grid { stroke: #2e2e2e; } .axis { stroke: #4a4a4a; }
+    .line { stroke: #338ced; }
+    .dot { fill: #338ced; stroke: #0d1117; }
+    .dot.sel { fill: #0d1117; stroke: #338ced; }
+  }
+  text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+</style>
+<rect class="bg" width="760" height="400"/>
+<text class="t1" x="70" y="24" font-size="16" font-weight="600">Quality vs latency as the cross-encoder reranks deeper</text>
+<text class="t2" x="70" y="42" font-size="12">Cross-encoder rerank depth k; 200 golden test queries, full retrieval, one laptop</text>
+<line class="grid" x1="70" x2="610" y1="340.0" y2="340.0"/>
+<text class="t2" x="62" y="344.0" font-size="12" text-anchor="end">0.44</text>
+<line class="grid" x1="70" x2="610" y1="292.7" y2="292.7"/>
+<text class="t2" x="62" y="296.7" font-size="12" text-anchor="end">0.45</text>
+<line class="grid" x1="70" x2="610" y1="245.3" y2="245.3"/>
+<text class="t2" x="62" y="249.3" font-size="12" text-anchor="end">0.46</text>
+<line class="grid" x1="70" x2="610" y1="198.0" y2="198.0"/>
+<text class="t2" x="62" y="202.0" font-size="12" text-anchor="end">0.47</text>
+<line class="grid" x1="70" x2="610" y1="150.7" y2="150.7"/>
+<text class="t2" x="62" y="154.7" font-size="12" text-anchor="end">0.48</text>
+<line class="grid" x1="70" x2="610" y1="103.3" y2="103.3"/>
+<text class="t2" x="62" y="107.3" font-size="12" text-anchor="end">0.49</text>
+<line class="grid" x1="70" x2="610" y1="56.0" y2="56.0"/>
+<text class="t2" x="62" y="60.0" font-size="12" text-anchor="end">0.50</text>
+<text class="t2" x="70.0" y="358" font-size="12" text-anchor="middle">0</text>
+<text class="t2" x="203.5" y="358" font-size="12" text-anchor="middle">400</text>
+<text class="t2" x="337.0" y="358" font-size="12" text-anchor="middle">800</text>
+<text class="t2" x="470.4" y="358" font-size="12" text-anchor="middle">1200</text>
+<text class="t2" x="603.9" y="358" font-size="12" text-anchor="middle">1600</text>
+<line class="axis" x1="70" x2="610" y1="340" y2="340"/>
+<text class="t2" x="340.0" y="384" font-size="12" text-anchor="middle">p95 latency of the whole pipeline (ms)</text>
+<text class="t2" x="18" y="198.0" font-size="12" text-anchor="middle" transform="rotate(-90 18 198.0)">NDCG@10</text>
+<path class="line" d="M140.6,293.5 L228.2,198.4 L285.0,126.8 L584.3,98.1"/>
+<circle class="dot sel" cx="140.6" cy="293.5" r="5"><title>depth 0: p95 212 ms, NDCG@10 0.4498</title></circle>
+<text class="t1" x="152.6" y="297.5" font-size="12" font-weight="600">k = 0 · served</text>
+<text class="t2" x="152.6" y="311.5" font-size="11">0.450 · 212 ms</text>
+<circle class="dot" cx="228.2" cy="198.4" r="5"><title>depth 20: p95 474 ms, NDCG@10 0.4699</title></circle>
+<text class="t1" x="240.2" y="202.4" font-size="12" font-weight="400">k = 20</text>
+<text class="t2" x="240.2" y="216.4" font-size="11">0.470 · 474 ms</text>
+<circle class="dot" cx="285.0" cy="126.8" r="5"><title>depth 50: p95 644 ms, NDCG@10 0.4850</title></circle>
+<text class="t1" x="297.0" y="148.8" font-size="12" font-weight="400">k = 50</text>
+<text class="t2" x="297.0" y="162.8" font-size="11">0.485 · 644 ms</text>
+<circle class="dot" cx="584.3" cy="98.1" r="5"><title>depth 100: p95 1541 ms, NDCG@10 0.4911</title></circle>
+<text class="t1" x="596.3" y="102.1" font-size="12" font-weight="400">k = 100</text>
+<text class="t2" x="596.3" y="116.1" font-size="11">0.491 · 1541 ms</text>
+</svg>

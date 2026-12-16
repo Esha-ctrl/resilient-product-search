@@ -178,3 +178,19 @@ if __name__ == "__main__":
     out = ROOT / "docs" / "cost-model.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"-> {out}")
+    summary = {  # the same numbers as docs/cost-model.md, for the stakeholder dashboard
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "n_products": n_products,
+        "embedding_version": emb["version"],
+        "storage_bytes": sizes,
+        "storage_bytes_total": total,
+        "storage_bytes_per_million": round(total * scale),
+        "backfill_docs_per_s": round(docs_per_s, 1),
+        "backfill_cpu_ms_per_doc": round(cpu_s_per_doc * 1000, 2),
+        "reembed_million_hours": round(MILLION / docs_per_s / 3600, 2),
+        "reembed_million_cpu_hours": round(cpu_s_per_doc * MILLION / 3600, 2),
+    }
+    js = ROOT / "reports" / "cost_model" / "summary.json"
+    js.parent.mkdir(parents=True, exist_ok=True)
+    js.write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    print(f"-> {js}")

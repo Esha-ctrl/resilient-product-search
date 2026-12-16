@@ -1,0 +1,17 @@
+{
+ "generated_at": "2026-12-16T11:28:25+00:00",
+ "n_products": 150000,
+ "embedding_version": "minilm-l6-1110a243-t1",
+ "storage_bytes": {
+  "catalog (products table + its indexes)": 196329472,
+  "BM25 index (pg_search)": 81723392,
+  "embeddings (halfvec table)": 136609792,
+  "HNSW index": 174997504
+ },
+ "storage_bytes_total": 589660160,
+ "storage_bytes_per_million": 3931067733,
+ "backfill_docs_per_s": 249.1,
+ "backfill_cpu_ms_per_doc": 28.34,
+ "reembed_million_hours": 1.11,
+ "reembed_million_cpu_hours": 7.87
+}

@@ -86,17 +86,66 @@ Sources: [`reports/phase6_bm25/`](reports/phase6_bm25/report.md), [`reports/phas
 
 ## Architecture
 
-```
-ONLINE (per request)
-  query -> parsing (rules: normalisation, spelling, brand/colour/size)
-        -> BM25 (pg_search) || vector ANN (pgvector HNSW)
-        -> reciprocal rank fusion -> learning to rank (LightGBM) -> [cross-encoder, off]
-        -> response: results + degraded flag + fallbacks + per-stage timings, logged for replay
+**Request path.** Solid arrows are the normal path; dashed arrows are the fallbacks. Every
+stage has a timeout and a circuit breaker, and every response says whether it is degraded and
+which fallback fired.
 
-OFFLINE (batch jobs)
-  ingestion -> Postgres (source of truth) -> BM25 index + versioned embeddings
-  feedback log -> training data (position-bias corrected)
-  train + evaluate -> offline gate -> shadow scoring -> promote (serving-bundle pointer switch)
+```mermaid
+flowchart TB
+    Q["Query<br/>GET /search"]
+    P["Query parsing (rules)<br/>normalise · spelling · brand, colour, size"]
+    BM["BM25<br/>pg_search, field boosts"]
+    ENC["Query encoder<br/>MiniLM, ONNX on CPU"]
+    VEC["Vector search<br/>pgvector HNSW, halfvec"]
+    FUS["Reciprocal rank fusion"]
+    LTR["Learning to rank<br/>LightGBM LambdaMART<br/>features + cosine"]
+    RESP["Response<br/>results · degraded flag · fallbacks · per-stage timings"]
+    CACHE["Last good response<br/>for the same request"]
+    PG[("Postgres (ParadeDB)<br/>catalog · BM25 index · embeddings per version<br/>serving-bundle pointer")]
+    OBS["Request log · OpenTelemetry traces<br/>Prometheus metrics → Grafana"]
+
+    Q --> P
+    P --> BM
+    P --> ENC --> VEC
+    BM --> FUS
+    VEC --> FUS
+    FUS --> LTR --> RESP
+    VEC -. "timeout or breaker open:<br/>BM25 only" .-> FUS
+    LTR -. "slow or failing:<br/>fused order" .-> RESP
+    PG -. "down: cached answer,<br/>else a clear 503" .-> CACHE -.-> RESP
+    BM <--> PG
+    VEC <--> PG
+    LTR <-->|"feature queries"| PG
+    RESP -.-> OBS
+```
+
+**Offline lifecycle.** Batch jobs build the indexes, train and evaluate models, and promote a
+new version only after it passes a gate fixed in advance; the switch is one atomic pointer
+change, and rollback is the same switch back.
+
+```mermaid
+flowchart LR
+    ESCI["ESCI dataset<br/>pinned commit, checksums"]
+    ING["Ingest<br/>150K-product subset"]
+    IDX["BM25 index<br/>build id"]
+    EMB["Embedding backfill<br/>versioned table · resumable · dual-write"]
+    CLK["Simulated clicks<br/>position-based model<br/>train queries only"]
+    TRN["Training<br/>LightGBM · own PyTorch loop<br/>MLflow"]
+    GATE{"Offline gate<br/>golden set, fixed in advance"}
+    SHD["Shadow scoring<br/>on live requests"]
+    SW["Atomic pointer switch<br/>API hot-reloads the bundle"]
+    REP["reports/ → README tables<br/>CI fails on NDCG drop"]
+
+    ESCI --> ING --> IDX
+    ING --> EMB
+    ESCI -->|"train split labels"| TRN
+    CLK -->|"IPW-weighted pairs"| TRN
+    TRN -->|"new encoder"| EMB
+    TRN --> GATE
+    EMB --> GATE
+    GATE -->|"pass"| SHD --> SW
+    GATE -. "fail: stays offline" .-> REP
+    GATE --> REP
 ```
 
 One database (Postgres via the ParadeDB image) holds the catalog, the BM25 index and the

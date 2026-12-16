@@ -23,6 +23,7 @@ import time
 from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import numpy as np
@@ -193,10 +194,13 @@ def render(s: dict) -> str:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--port", type=int, default=8001, help="8000 = the port Prometheus scrapes")
+    ap.add_argument("--out", type=Path, default=None, help="report dir (default reports/)")
     ap.add_argument("--baseline-s", type=float, default=35.0)
     ap.add_argument("--fault-s", type=float, default=20.0)
     ap.add_argument("--recover-s", type=float, default=40.0)
     args = ap.parse_args()
+    API = f"http://127.0.0.1:{args.port}"
     s = get_settings()
     with connect(s, autocommit=True) as conn:
         queries = [q.query for q in load_eval_set(conn, golden_only=True)]
@@ -209,7 +213,7 @@ if __name__ == "__main__":
 
     api = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "search.serve.app:app", "--host", "127.0.0.1",
-         "--port", "8001", "--log-level", "warning"],
+         "--port", str(args.port), "--log-level", "warning"],
         cwd=ROOT,
     )  # fmt: skip
     events: list[dict] = []
@@ -301,7 +305,7 @@ if __name__ == "__main__":
         "total_errors": sum(p["errors"] for p in phases),
         "notes": notes,
     }
-    out = s.eval.reports_dir / "phase5_chaos"
+    out = args.out or s.eval.reports_dir / "phase5_chaos"
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", "utf-8")
     (out / "report.md").write_text(render(summary), "utf-8")

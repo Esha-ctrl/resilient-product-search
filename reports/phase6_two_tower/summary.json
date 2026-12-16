@@ -1,0 +1,203 @@
+{
+ "generated_at": "2026-12-16T09:06:53+00:00",
+ "environment": {
+  "generated_at": "2026-12-16T08:47:10+00:00",
+  "git_commit": "61f83954e0e34bbc3fc3939eb57a220102689f8c",
+  "git_dirty": false,
+  "hardware": {
+   "platform": "Windows-11-10.0.26200-SP0",
+   "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+   "cpu_count": 8,
+   "note": "latency measured client-side, Postgres in local Docker; not production"
+  },
+  "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "ingest": {
+   "subset": {
+    "seed": 42,
+    "size": 150000,
+    "n_eval_queries": 2000,
+    "n_train_queries": 2500,
+    "n_valid_queries": 500,
+    "n_golden_queries": 200
+   },
+   "checksums": {
+    "shopping_queries_dataset_examples.parquet": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+    "shopping_queries_dataset_products.parquet": "25124442d064d64b26f74082d6fa09438d679efc0c183cf28d19064a2b65a265"
+   },
+   "n_products": 150000,
+   "dataset_commit": "7916cdf6ab75a462e77f20ab40428a10923998d5",
+   "n_eval_queries": 2000,
+   "n_train_queries": 2500,
+   "n_valid_queries": 500,
+   "n_golden_queries": 200,
+   "n_required_products": 95060
+  },
+  "index": {
+   "build_id": "81a8817fc63447fe81bc6344194d1663",
+   "built_at": "2026-12-14T13:00:09+00:00",
+   "n_brands": 4940,
+   "n_products": 150000,
+   "n_lexicon_terms": 40593
+  }
+ },
+ "n_queries": 2000,
+ "training": {
+  "pairs": 46540,
+  "distinct_train_queries": 11946,
+  "parameters": 1057280,
+  "seconds": 32.5,
+  "loss_per_epoch": [
+   2.7369,
+   0.6249,
+   0.2464,
+   0.1458,
+   0.1225
+  ]
+ },
+ "systems": {
+  "BM25 (pg_search)": {
+   "ndcg@10": 0.6731217711513836
+  },
+  "Two-tower, untrained": {
+   "ndcg@10": 0.5695483329201191,
+   "vs_bm25": -0.10357343823126472,
+   "vs_bm25_ci": [
+    -0.1161,
+    -0.091
+   ]
+  },
+  "Two-tower, trained from scratch": {
+   "ndcg@10": 0.6833886556152382,
+   "vs_bm25": 0.0102668844638546,
+   "vs_bm25_ci": [
+    0.0006,
+    0.02
+   ]
+  },
+  "MiniLM off the shelf (pretrained)": {
+   "ndcg@10": 0.7200245352916755,
+   "vs_bm25": 0.04690276414029184,
+   "vs_bm25_ci": [
+    0.0376,
+    0.0565
+   ]
+  }
+ },
+ "segments": {
+  "all words seen in training queries": {
+   "n": 1105,
+   "two_tower": 0.6920673301433439,
+   "bm25": 0.6926721124242297,
+   "minilm": 0.721995160709018
+  },
+  "some word unseen": {
+   "n": 895,
+   "two_tower": 0.6726736440470185,
+   "bm25": 0.648984198965356,
+   "minilm": 0.7175915284914929
+  }
+ },
+ "nearest_tokens": {
+  "iphone</w>": [
+   "cozy</w>",
+   "christian</w>",
+   "vans</w>",
+   "probio",
+   "belts</w>",
+   "canning</w>"
+  ],
+  "kettle</w>": [],
+  "nike</w>": [
+   "liner</w>",
+   "shar",
+   "apparel</w>",
+   "pong</w>",
+   "sneaker</w>",
+   "circul"
+  ],
+  "red</w>": [
+   "rpm</w>",
+   "favorite</w>",
+   "gun",
+   "practice</w>",
+   "blu",
+   "clamps</w>"
+  ],
+  "xl</w>": [
+   "96</w>",
+   "gown</w>",
+   "lat",
+   "safety</w>",
+   "folding</w>",
+   "aries</w>"
+  ],
+  "charger</w>": [
+   "mfi</w>",
+   "compatible</w>",
+   "lightning</w>",
+   "thick",
+   "usb</w>",
+   "10w</w>"
+  ],
+  "organic</w>": [
+   "fed</w>",
+   "glut",
+   "alu",
+   "cer",
+   "tubes</w>",
+   "th"
+  ],
+  "dog</w>": [
+   "dogs</w>",
+   "pet</w>",
+   "150</w>",
+   "fts</w>",
+   "puppy</w>",
+   "name</w>"
+  ]
+ },
+ "probes": [
+  {
+   "kind": "word order",
+   "a": "case for iphone",
+   "b": "iphone for case",
+   "cosine": 1.0
+  },
+  {
+   "kind": "negation",
+   "a": "shirt with collar",
+   "b": "shirt without collar",
+   "cosine": 0.925
+  },
+  {
+   "kind": "numbers",
+   "a": "iphone 11 case",
+   "b": "iphone 13 case",
+   "cosine": 0.696
+  },
+  {
+   "kind": "numbers",
+   "a": "2 pack batteries",
+   "b": "24 pack batteries",
+   "cosine": 0.759
+  },
+  {
+   "kind": "synonym",
+   "a": "sofa",
+   "b": "couch",
+   "cosine": 0.602
+  },
+  {
+   "kind": "synonym",
+   "a": "sneakers",
+   "b": "running shoes",
+   "cosine": 0.552
+  },
+  {
+   "kind": "unrelated",
+   "a": "dog food",
+   "b": "phone charger",
+   "cosine": 0.063
+  }
+ ]
+}

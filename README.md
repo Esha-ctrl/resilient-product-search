@@ -287,6 +287,20 @@ matched terms and scores; [`jobs/replay.py`](jobs/replay.py) re-runs logged requ
 reports the first rank that differs; the [runbook](docs/runbook.md) lists real failures with
 symptom, root cause, fix and regression test.
 
+![Grafana dashboard during a chaos run](docs/img/grafana-chaos.png)
+
+The dashboard during a chaos run: fallbacks and the vector circuit breaker fire while the
+database and the vector index are broken, the degraded share rises, and both return to
+normal once the faults end. This run also shows an open issue: after the vector index was
+released, 4 requests hung for about 6 minutes in connection cleanup, and the API answered
+almost nothing until they finished (the gap after 12:20). The recorded run in
+`reports/phase5_chaos` and a later rerun had 0 errors; the cause is not fixed yet.
+
+![Grafana dashboard across two chaos runs](docs/img/grafana-recovery.png)
+
+The same run over a longer window: the stall, then the remaining faults (database
+connections cut, monitoring stopped) handled without errors once traffic resumed.
+
 ### 10. How does the feedback loop work, and how is it evaluated?
 
 Impressions are logged with positions; clicks are simulated with a position-based click model

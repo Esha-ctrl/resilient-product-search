@@ -13,7 +13,7 @@ the request path, and every stage able to fail without taking search down.
 - **Latency is laptop latency.** Client, API and Postgres share one machine; compare numbers
   with each other, not with production.
 
-**Demo:** [`demo/index.html`](demo/index.html) is a single static page with the real
+**Demo: https://esha-ctrl.github.io/resilient-product-search/** ([source](demo/index.html)), a single static page with the real
 responses of the running system for the golden test queries, recorded by
 [`jobs/build_demo.py`](jobs/build_demo.py): pick a query, see how it was parsed, ranked and
 timed, then pull the plug on vector search and see the same query answered by the fallback.

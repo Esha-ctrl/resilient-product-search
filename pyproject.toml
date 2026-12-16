@@ -39,6 +39,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # scratch/ (phase 6 from-scratch code) is importable in tests
 markers = ["integration: needs the running Postgres stack (docker compose up -d)"]
 addopts = "-m 'not integration'"
 

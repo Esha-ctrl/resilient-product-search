@@ -18,6 +18,14 @@ responses of the running system for the golden test queries, recorded by
 [`jobs/build_demo.py`](jobs/build_demo.py): pick a query, see how it was parsed, ranked and
 timed, then pull the plug on vector search and see the same query answered by the fallback.
 
+[![Demo: the same query answered while the vector index is locked: degraded banner,
+keyword-only results with their ESCI labels, and the vector stage timing out after 1 s](docs/img/demo-unplugged.png)](https://esha-ctrl.github.io/resilient-product-search/#q=20+inch+range+hood&unplugged=1)
+
+**Stakeholder dashboard: https://esha-ctrl.github.io/resilient-product-search/dashboard/**
+([source](dashboard/index.html)): the results in plain language for non-engineers (is it
+better, does it stay up, is it fast and cheap, why it was built this way), generated from the
+reports by [`jobs/build_dashboard.py`](jobs/build_dashboard.py).
+
 ## Results at a glance
 
 **Search quality.** *Rerank*: rank only the products ESCI annotators labelled for each query
@@ -39,6 +47,12 @@ nobody labelled count as irrelevant, so the unjudged share is shown next to it.
 
 **Latency vs quality.** Each step deeper in cross-encoder reranking costs latency and CPU; the
 served operating point is depth 0 (why: [question 3](#3-how-do-you-reduce-latency-what-is-a-good-latency-vs-quality-trade-off)).
+
+![NDCG@10 against p95 latency for cross-encoder rerank depth 0, 20, 50 and 100](docs/img/latency-vs-quality.svg)
+
+The gain from deeper reranking shows only in full-retrieval mode, where unlabelled results blur
+the comparison; in the fair rerank mode the cross-encoder does not beat the served ranker. Chart
+drawn from the same report by [`jobs/render_charts.py`](jobs/render_charts.py).
 
 <!-- generated:latency -->
 | Cross-encoder depth k | NDCG@10 (golden, full) | p95 latency | API CPU per query |
@@ -396,6 +410,8 @@ uv run python jobs/compare_bm25.py                       # reports/phase6_bm25/
 uv run python jobs/compare_tokenizers.py                 # reports/phase6_tokenizers/
 uv run --group embed python jobs/train_two_tower.py      # reports/phase6_two_tower/
 uv run python jobs/render_readme.py                      # refresh the tables in this README
+uv run python jobs/render_charts.py                      # redraw docs/img/*.svg from the reports
+uv run python jobs/build_dashboard.py                    # stakeholder page, dashboard/index.html
 uv run python jobs/build_demo.py                         # record the demo page, demo/index.html
 ```
 

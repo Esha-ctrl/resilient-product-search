@@ -117,7 +117,9 @@
   <p class="lede">A product search engine over <span id="nprod"></span> Amazon products, built from
     fundamentals: classical search first, machine learning only where it measurably helps, and a
     system that keeps answering when parts of it break.</p>
-  <p class="muted">by Eshaa Venkatesh</p>
+  <p class="muted">by Eshaa Venkatesh · <a href="../dashboard/" style="color:var(--series-1)">results at a
+    glance for stakeholders</a> · <a href="https://github.com/Esha-ctrl/resilient-product-search"
+    style="color:var(--series-1)">code and reports</a></p>
 
   <div class="tiles" id="tiles"></div>
 
@@ -439,7 +441,14 @@
         bar.style.width = `${(dur / max) * 72}%`;
         const ms = `${dur.toFixed(dur < 10 ? 1 : 0)} ms`;
         const val = el("span", "val", timedOut ? `⚠ ${ms}, timed out` : ms);
-        val.style.left = `calc(${((start + dur) / max) * 72}% + 6px)`;
+        if (timedOut) {  // the widest bar: label inside it, so it never runs past the card
+          bar.style.top = "4px"; bar.style.height = "18px";
+          val.style.left = `calc(${(start / max) * 72}% + 6px)`;
+          val.style.top = "5px"; val.style.color = "#191919"; val.style.fontWeight = "600";
+          val.style.zIndex = "1";
+        } else {
+          val.style.left = `calc(${((start + dur) / max) * 72}% + 6px)`;
+        }
         area.append(bar, val);
         const tipText = `${name}: ${dur.toFixed(1)} ms, ${what}`;
         area.addEventListener("mousemove", e => tip(e, tipText));
@@ -463,6 +472,7 @@
   plugged = h.get("unplugged") !== "1";
   const start = h.get("q");
   show(byQuery.has(start) ? start : (D.featured.wins && D.featured.wins[0]) || D.queries[0].query);
+  if (byQuery.has(start)) $("answer").scrollIntoView();  // a shared link opens on its answer
 })();
 </script>
 </body>

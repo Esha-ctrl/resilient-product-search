@@ -56,3 +56,23 @@ def test_readme_tables_match_reports() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_charts_match_reports() -> None:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "jobs" / "render_charts.py"), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_dashboard_matches_reports() -> None:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "jobs" / "build_dashboard.py"), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
